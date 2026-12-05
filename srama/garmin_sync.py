@@ -67,7 +67,7 @@ def sync_activities(c, s: dict, days: int = 30) -> int:
         )
         n += 1
     c.commit()
-    _sync_hr_hist(c, g)
+    _sync_hr_hist(c, g, s)
     return n
 
 
@@ -88,7 +88,7 @@ def _zones_to_hist(zones) -> dict | None:
     return hist or None
 
 
-def _sync_hr_hist(c, g, limit: int = 30) -> None:
+def _sync_hr_hist(c, g, s: dict, limit: int = 30) -> None:
     """Best-effort: ambil waktu-per-zona Garmin untuk aktivitas baru yang belum punya histogram HR."""
     rows = c.execute("SELECT id, ext_id FROM activities WHERE source='garmin' AND hr_hist IS NULL AND avg_hr IS NOT NULL "
                      "ORDER BY start_time DESC LIMIT ?", (limit,)).fetchall()
@@ -98,6 +98,8 @@ def _sync_hr_hist(c, g, limit: int = 30) -> None:
         except Exception:  # noqa: BLE001
             continue  # coba lagi di sinkron berikutnya
         c.execute("UPDATE activities SET hr_hist=? WHERE id=?", (json.dumps(h) if h else "{}", r["id"]))
+        a = c.execute("SELECT sport,duration_s,avg_hr,elev_gain_m,hr_hist FROM activities WHERE id=?", (r["id"],)).fetchone()
+        c.execute("UPDATE activities SET load=? WHERE id=?", (activity_load(dict(a), s), r["id"]))  # load ikut histogram
     c.commit()
 
 

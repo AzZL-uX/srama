@@ -48,12 +48,19 @@ Buka http://127.0.0.1:8765 di browser.
 - Peta memakai tile OpenStreetMap (butuh internet); Chart.js dan Leaflet sudah disertakan lokal.
 - Untuk akses dari HP di jaringan rumah: jalankan dengan `SRAMA_HOST=0.0.0.0` (tanpa login, jadi hanya di jaringan tepercaya).
 
+## Cara menghitung load dan fitness
+- **Load HR = HRSS** (TRIMP Banister eksponensial, dinormalisasi: 1 jam di LTHR = 100). Memakai histogram HR bila ada (FIT, zona Garmin), kalau tidak HR rata-rata. Koefisien pria (0,64/1,92) atau wanita (0,86/1,67), diatur di Pengaturan. Tanpa HR: jam x load default per jam.
+- **CTL/ATL/TSB:** konstanta 42 dan 7 hari, bisa diubah. Default gaya Intervals.icu: `nilai += (load - nilai) / konstanta`. Pilihan eksponensial murni (`e^(-1/konstanta)`) ada di Pengaturan. TSB = CTL kemarin - ATL kemarin.
+- Rumus Intervals.icu yang persis tidak bisa saya verifikasi dari kodenya; deskripsi di atas berdasar dokumentasi dan forum publiknya, jadi selisih kecil dengan akunmu mungkin muncul.
+- Bonus elevasi per 100 m (lari/hiking) bersifat tambahan SRAMA dan bisa dibuat 0 di Pengaturan bila ingin murni HRSS (HR sudah ikut naik saat menanjak).
+- Rujukan: Banister dkk. 1975; Morton, Fitz-Clarke, Banister 1990 (J Appl Physiol 69:1171); Edwards 1993; Lucia 2003; Swain dan Leutholtz 1997; Daniels dan Gilbert 1979.
+
 ## Fitur performa (tab Performa)
 Terinspirasi COROS EvoLab, tetapi dihitung dari data apa pun (Garmin, impor FIT dari COROS/jam lain). Semuanya **estimasi**.
 - **VO2max/VDOT dan prediksi lomba** (5K, 10K, half, maraton): dari pace dan HR lari 20-100 menit dalam 6 minggu terakhir (rumus Daniels-Gilbert). Akurasi kasar, sekitar ±10%. Bisa dikalibrasi dari hasil lomba nyata (kotak "Hitung dari lomba") atau diisi manual di Pengaturan. Prediksi berlaku untuk lari datar; trail dan ultra jauh lebih lambat.
 - **Distribusi zona HR**: menit per zona per minggu, berdasarkan LTHR. File FIT memberi histogram HR per detik (akurat). Dari Garmin, SRAMA mengambil waktu-per-zona Garmin (kasar). Aktivitas tanpa keduanya dihitung dari HR rata-rata (ditandai di layar).
 - **Waktu pemulihan**: antrean beban sesi (0,4 jam per poin load, maks 72 jam per sesi). Bukan sensor tubuh; utamakan HRV/tidur bila bertentangan.
-- **Rasio beban (ATL/CTL) dan ramp CTL per minggu**: label berdasarkan pedoman umum, bukan angka resmi COROS.
+- **Rasio beban (ATL/CTL) dan ramp CTL per minggu**: hanya gambaran pola beban. Konsep ACWR (rasio akut:kronis) dikritik di literatur (mis. Impellizzeri dkk. 2020/2021), jadi jangan dipakai memprediksi cedera.
 - Belum ada: Stamina dan Training Effect per sesi (butuh data per detik dan model fisiologi), prediksi memakai pace ber-grade.
 
 ## Login dan keamanan

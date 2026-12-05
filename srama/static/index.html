@@ -270,7 +270,7 @@ async function loadPerf(){
     <tr><td class="muted">Rasio beban</td><td>${esc(l.ratio_label||'-')}</td></tr>
     <tr><td class="muted">Laju kenaikan</td><td>${esc(l.ramp_label||'-')}</td></tr>
     <tr><td class="muted">Form (TSB)</td><td>${l.tsb==null?'-':l.tsb}</td></tr></table>
-    <p class="note">Waktu pemulihan adalah estimasi dari antrean beban sesi (bukan sensor tubuh). Jika HRV atau tidur sedang buruk, ikuti itu. Rasio dan ramp mengikuti pedoman umum, bukan angka resmi COROS.</p>`;
+    <p class="note">Waktu pemulihan adalah estimasi dari antrean beban sesi (bukan sensor tubuh). Jika HRV atau tidur sedang buruk, ikuti itu. Rasio dan ramp hanya menggambarkan pola beban; jangan dipakai memprediksi cedera (konsep ACWR dikritik di literatur).</p>`;
   chart('c-zones',{type:'bar',data:{labels:z.weeks.map(w=>w.week_start.slice(5)),datasets:z.names.map((n,i)=>({label:n,data:z.weeks.map(w=>w.minutes[i]),backgroundColor:ZC[i]}))},
     options:baseOpts({scales:{x:{stacked:true,ticks:{color:tickC},grid:{color:gridC}},y:{stacked:true,ticks:{color:tickC},grid:{color:gridC}}}})});
   const b=z.bounds;
@@ -371,7 +371,7 @@ async function upGpx(){const f=$('gpx-file').files[0];if(!f)return toast('Pilih 
 async function delCourse(id){if(!confirm('Hapus rute ini?'))return;await api('/api/courses/'+id,{method:'DELETE'});loadCourses()}
 
 /* ---------- Pengaturan ---------- */
-const SET_LABELS={rest_hr:'HR istirahat (bpm)',lthr:'LTHR / HR ambang (bpm)',max_hr:'HR maks (bpm)',ctl_days:'Konstanta fitness CTL (hari)',atl_days:'Konstanta kelelahan ATL (hari)',elev_load_per_100m:'Bonus load per 100 m naik (lari/hiking)',default_load_per_hour:'Load per jam bila tanpa HR',vo2max_manual:'VO2max/VDOT manual (0 = otomatis)'};
+const SET_LABELS={rest_hr:'HR istirahat (bpm)',lthr:'LTHR / HR ambang (bpm)',max_hr:'HR maks (bpm)',ctl_days:'Konstanta fitness CTL (hari)',atl_days:'Konstanta kelelahan ATL (hari)',elev_load_per_100m:'Bonus load per 100 m naik (lari/hiking)',default_load_per_hour:'Load per jam bila tanpa HR',vo2max_manual:'VO2max/VDOT manual (0 = otomatis)',trimp_female:'Koefisien TRIMP wanita (1) atau pria (0)',pmc_exp:'CTL/ATL eksponensial (1) atau gaya Intervals.icu (0)'};
 async function loadSet(){const s=await api('/api/settings');$('set-form').innerHTML=Object.keys(SET_LABELS).map(k=>`<label>${SET_LABELS[k]}</label><input type="number" step="any" data-k="${k}" value="${s[k]}">`).join('')}
 async function saveSet(){const b={};document.querySelectorAll('#set-form input').forEach(i=>b[i.dataset.k]=+i.value);
   try{const r=await api('/api/settings',{method:'PUT',json:b});toast(`Tersimpan. ${r.activities_recomputed} aktivitas dihitung ulang.`)}catch(e){toast(e.message)}}

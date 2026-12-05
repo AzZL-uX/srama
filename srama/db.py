@@ -16,6 +16,8 @@ DEFAULT_SETTINGS = {
     "atl_days": 7,          # fatigue time constant
     "elev_load_per_100m": 1.0,   # extra load per 100 m ascent (running/hiking)
     "default_load_per_hour": 40,  # used when an activity has no HR
+    "trimp_female": 0,      # 1 = koefisien TRIMP wanita (0,86/1,67), 0 = pria (0,64/1,92)
+    "pmc_exp": 0,           # 0 = CTL/ATL gaya Intervals.icu (1/konstanta), 1 = eksponensial
     "vo2max_manual": 0,     # 0 = estimasi otomatis; isi (mis. dari lomba/jam) untuk menimpa
 }
 

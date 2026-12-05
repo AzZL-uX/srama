@@ -27,12 +27,12 @@ def main() -> None:
             a = {"source": "demo", "ext_id": f"{d}-{k}", "start_time": f"{d} 0{6 + k}:00:00", "day": d.isoformat(), "sport": sport,
                  "name": sport, "distance_m": km * 1000, "duration_s": hrs * 3600, "elev_gain_m": elev,
                  "avg_hr": hr + random.uniform(-6, 6), "max_hr": hr + 25, "calories": hrs * 600}
-            a["load"] = metrics.activity_load(a, s)
             hist: dict[str, float] = {}
             for _ in range(60):  # sebaran HR di sekitar rata-rata (data palsu untuk demo zona)
                 b = str(int(random.gauss(a["avg_hr"], 9)))
                 hist[b] = hist.get(b, 0) + a["duration_s"] / 60
             a["hr_hist"] = json.dumps({k: round(v) for k, v in hist.items()})
+            a["load"] = metrics.activity_load(a, s)
             c.execute("INSERT OR IGNORE INTO activities(source,ext_id,start_time,day,sport,name,distance_m,duration_s,elev_gain_m,avg_hr,max_hr,calories,load,hr_hist) "
                       "VALUES(:source,:ext_id,:start_time,:day,:sport,:name,:distance_m,:duration_s,:elev_gain_m,:avg_hr,:max_hr,:calories,:load,:hr_hist)", a)
         if i <= 60:
