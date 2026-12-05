@@ -259,8 +259,8 @@ async function calcVdot(){
 }
 async function loadPerf(){
   const [p,z]=await Promise.all([api('/api/performance'),api('/api/zones?weeks='+$('z-weeks').value)]);
-  const f=p.fitness,r=p.recovery,l=p.load||{};
-  $('perf-cards').innerHTML=card('VO2max / VDOT',f.vdot==null?'-':f.vdot,f.source==='manual'?'manual':'estimasi lari')+
+  const f=p.fitness,r=p.recovery,l=p.load||{},G=p.garmin||{};
+  $('perf-cards').innerHTML=card('VO2max / VDOT',f.vdot==null?(G.vo2max||'-'):f.vdot,f.vdot==null&&G.vo2max?'dari Garmin':f.source==='manual'?'manual':'estimasi lari')+
     card('Pemulihan',r.hours_left?r.hours_left+' j':'Siap',r.ready_at?'sampai '+r.ready_at:'tidak ada sisa pemulihan')+
     card('Rasio beban',l.ratio==null?'-':l.ratio,'ATL / CTL')+
     card('Ramp CTL',l.ramp_per_week==null?'-':(l.ramp_per_week>0?'+':'')+l.ramp_per_week,'per minggu');
@@ -269,7 +269,8 @@ async function loadPerf(){
     <tr><td class="muted">Sesi terakhir</td><td>${r.last_session?esc(r.last_session.name||'-')+' ('+r.last_session.start.slice(5,16)+', load '+r.last_session.load+')':'-'}</td></tr>
     <tr><td class="muted">Rasio beban</td><td>${esc(l.ratio_label||'-')}</td></tr>
     <tr><td class="muted">Laju kenaikan</td><td>${esc(l.ramp_label||'-')}</td></tr>
-    <tr><td class="muted">Form (TSB)</td><td>${l.tsb==null?'-':l.tsb}</td></tr></table>
+    <tr><td class="muted">Form (TSB)</td><td>${l.tsb==null?'-':l.tsb}</td></tr>
+    ${G.updated?`<tr><td class="muted">Garmin</td><td>LTHR ${G.lthr||'-'}, HR maks ${G.max_hr||'-'}, VO2max ${G.vo2max||'-'}<br>Prediksi: 5K ${G.pred_5k?fmtT(G.pred_5k):'-'}, 10K ${G.pred_10k?fmtT(G.pred_10k):'-'}, HM ${G.pred_half?fmtT(G.pred_half):'-'}, M ${G.pred_marathon?fmtT(G.pred_marathon):'-'}</td></tr>`:''}</table>
     <p class="note">Waktu pemulihan adalah estimasi dari antrean beban sesi (bukan sensor tubuh). Jika HRV atau tidur sedang buruk, ikuti itu. Rasio dan ramp hanya menggambarkan pola beban; jangan dipakai memprediksi cedera (konsep ACWR dikritik di literatur).</p>`;
   chart('c-zones',{type:'bar',data:{labels:z.weeks.map(w=>w.week_start.slice(5)),datasets:z.names.map((n,i)=>({label:n,data:z.weeks.map(w=>w.minutes[i]),backgroundColor:ZC[i]}))},
     options:baseOpts({scales:{x:{stacked:true,ticks:{color:tickC},grid:{color:gridC}},y:{stacked:true,ticks:{color:tickC},grid:{color:gridC}}}})});
@@ -371,7 +372,7 @@ async function upGpx(){const f=$('gpx-file').files[0];if(!f)return toast('Pilih 
 async function delCourse(id){if(!confirm('Hapus rute ini?'))return;await api('/api/courses/'+id,{method:'DELETE'});loadCourses()}
 
 /* ---------- Pengaturan ---------- */
-const SET_LABELS={rest_hr:'HR istirahat (bpm)',lthr:'LTHR / HR ambang (bpm)',max_hr:'HR maks (bpm)',ctl_days:'Konstanta fitness CTL (hari)',atl_days:'Konstanta kelelahan ATL (hari)',elev_load_per_100m:'Bonus load per 100 m naik (lari/hiking)',default_load_per_hour:'Load per jam bila tanpa HR',vo2max_manual:'VO2max/VDOT manual (0 = otomatis)',trimp_female:'Koefisien TRIMP wanita (1) atau pria (0)',pmc_exp:'CTL/ATL eksponensial (1) atau gaya Intervals.icu (0)'};
+const SET_LABELS={rest_hr:'HR istirahat (bpm)',lthr:'LTHR / HR ambang (bpm)',max_hr:'HR maks (bpm)',ctl_days:'Konstanta fitness CTL (hari)',atl_days:'Konstanta kelelahan ATL (hari)',elev_load_per_100m:'Bonus load per 100 m naik (lari/hiking)',default_load_per_hour:'Load per jam bila tanpa HR',vo2max_manual:'VO2max/VDOT manual (0 = otomatis)',trimp_female:'Koefisien TRIMP wanita (1) atau pria (0)',pmc_exp:'CTL/ATL eksponensial (1) atau gaya Intervals.icu (0)',garmin_auto:'Ambil LTHR, HR maks, HR istirahat otomatis dari Garmin (1) atau manual (0)'};
 async function loadSet(){const s=await api('/api/settings');$('set-form').innerHTML=Object.keys(SET_LABELS).map(k=>`<label>${SET_LABELS[k]}</label><input type="number" step="any" data-k="${k}" value="${s[k]}">`).join('')}
 async function saveSet(){const b={};document.querySelectorAll('#set-form input').forEach(i=>b[i.dataset.k]=+i.value);
   try{const r=await api('/api/settings',{method:'PUT',json:b});toast(`Tersimpan. ${r.activities_recomputed} aktivitas dihitung ulang.`)}catch(e){toast(e.message)}}

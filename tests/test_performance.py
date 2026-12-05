@@ -151,3 +151,23 @@ def test_old_db_gets_migrated(tmp_path, monkeypatch):
     c = db.get_db()
     assert "hr_hist" in {r["name"] for r in c.execute("PRAGMA table_info(activities)")}
     assert c.execute("SELECT COUNT(*) n FROM activities").fetchone()["n"] == 1
+
+
+def test_sync_profile_applies_garmin_values(tmp_path, monkeypatch):
+    monkeypatch.setattr(db, "DB_PATH", str(tmp_path / "p.db"))
+    from srama import garmin_sync as G
+
+    class F:
+        def get_lactate_threshold(self, latest=True):
+            return {"speed_and_heart_rate": {"heartRate": 177, "speed": 0.32}}
+        def get_heart_rate_zones(self):
+            return [{"sport": "DEFAULT", "maxHeartRateUsed": 191}]
+        def get_race_predictions(self):
+            return {"time10K": 3413}
+        def get_max_metrics_latest(self):
+            return [{"generic": {"vo2MaxPreciseValue": 47.3}}]
+
+    c = db.get_db()
+    r = G.sync_profile(c, F())
+    assert r["applied"]["lthr"] == 177 and r["applied"]["max_hr"] == 191
+    assert db.get_settings(c)["lthr"] == 177 and r["profile"]["vo2max"] == 47.3

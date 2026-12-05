@@ -57,7 +57,11 @@ def main(argv=None) -> int:
         print("wellness:", w)
     if a.wellness_since:
         print("wellness backfill:", garmin_sync.backfill_wellness(c, a.wellness_since, a.wellness_max, g=g))
-    print("hitung ulang load:", recompute_loads(c, s))
+    try:
+        print("profil Garmin:", garmin_sync.sync_profile(c, g=g))
+    except Exception as e:  # noqa: BLE001
+        print("profil Garmin gagal:", type(e).__name__)
+    print("hitung ulang load:", recompute_loads(c, get_settings(c)))
     return 0
 
 

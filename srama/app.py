@@ -112,6 +112,14 @@ def api_summary():
 
 
 # ---------- performa (kebugaran, zona, pemulihan) ----------
+def _garmin_profile(c) -> dict | None:
+    r = c.execute("SELECT v FROM kv WHERE k='garmin_profile'").fetchone()
+    try:
+        return json.loads(r["v"]) if r else None
+    except Exception:  # noqa: BLE001
+        return None
+
+
 @app.get("/api/performance")
 def api_performance():
     c = get_db()
@@ -121,6 +129,7 @@ def api_performance():
         "fitness": performance.estimate_vdot(c, s),
         "recovery": performance.recovery(c),
         "load": performance.load_status(pm),
+        "garmin": _garmin_profile(c),
     }
 
 
@@ -155,6 +164,11 @@ def api_sync_garmin(req: SyncReq):
     try:
         n = garmin_sync.sync_activities(c, s, req.days)
         w = garmin_sync.sync_wellness(c, min(req.days, 30))
+        try:
+            w["profile"] = garmin_sync.sync_profile(c)["applied"]
+            metrics.recompute_loads(c, get_settings(c))
+        except Exception:  # noqa: BLE001
+            pass  # profil bersifat tambahan; jangan gagalkan sinkron
     except Exception as e:  # noqa: BLE001
         raise HTTPException(502, f"Sync Garmin gagal: {e}. Jalankan `srama-garmin-login` bila token kedaluwarsa.")
     return {"activities": n, **w}

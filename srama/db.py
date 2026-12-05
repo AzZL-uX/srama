@@ -18,11 +18,13 @@ DEFAULT_SETTINGS = {
     "default_load_per_hour": 40,  # used when an activity has no HR
     "trimp_female": 0,      # 1 = koefisien TRIMP wanita (0,86/1,67), 0 = pria (0,64/1,92)
     "pmc_exp": 0,           # 0 = CTL/ATL gaya Intervals.icu (1/konstanta), 1 = eksponensial
+    "garmin_auto": 1,       # 1 = LTHR / HR maks / HR istirahat diambil otomatis dari Garmin saat sinkron
     "vo2max_manual": 0,     # 0 = estimasi otomatis; isi (mis. dari lomba/jam) untuk menimpa
 }
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT);
+CREATE TABLE IF NOT EXISTS kv (k TEXT PRIMARY KEY, v TEXT);
 CREATE TABLE IF NOT EXISTS activities (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   source TEXT NOT NULL,            -- garmin | coros | file

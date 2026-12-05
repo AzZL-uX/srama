@@ -206,3 +206,92 @@ def backfill_wellness(c, since: str, max_days: int = 150, g=None) -> dict:
         c.execute("INSERT OR REPLACE INTO kv(k,v) VALUES('wellness_done_to',?)", (cur.isoformat(),))
         c.commit()
     return {"days_processed": done, "days_saved": saved, "reached": cur.isoformat(), "target": since, "errors": errors[:10]}
+
+
+def _num(v):
+    try:
+        v = float(v)
+        return v if v > 0 else None
+    except (TypeError, ValueError):
+        return None
+
+
+def _find(obj, *keys):
+    """Cari nilai angka pertama untuk salah satu `keys` di struktur JSON bersarang (dict/list)."""
+    if isinstance(obj, dict):
+        for k in keys:
+            if _num(obj.get(k)) is not None:
+                return _num(obj.get(k))
+        for v in obj.values():
+            r = _find(v, *keys)
+            if r is not None:
+                return r
+    elif isinstance(obj, list):
+        for v in obj:
+            r = _find(v, *keys)
+            if r is not None:
+                return r
+    return None
+
+
+def sync_profile(c, g=None) -> dict:
+    """Ambil metrik profil dari Garmin (LTHR, HR maks, VO2max, prediksi lomba, RHR). Best-effort: tiap bagian terpisah.
+    Disimpan di kv['garmin_profile']; bila setting garmin_auto=1, LTHR/HR maks/HR istirahat ikut diperbarui."""
+    from .db import get_settings
+
+    g = g or _client()
+    prof: dict = {}
+    notes: list[str] = []
+
+    def part(label, fn):
+        try:
+            fn()
+        except Exception as e:  # noqa: BLE001
+            notes.append(f"{label}: {type(e).__name__}")
+
+    def lt():
+        x = g.get_lactate_threshold(latest=True) or {}
+        sh = x.get("speed_and_heart_rate") or {}
+        prof["lthr"] = _num(sh.get("heartRate"))
+        prof["lt_speed"] = _num(sh.get("speed"))
+
+    def zones():
+        x = g.get_heart_rate_zones() or []
+        pick = None
+        for z in x if isinstance(x, list) else []:
+            if str(z.get("sport", "")).upper() in ("RUNNING", "DEFAULT") and _num(z.get("maxHeartRateUsed")):
+                if pick is None or str(z.get("sport", "")).upper() == "RUNNING":
+                    pick = z
+        if pick:
+            prof["max_hr"] = _num(pick.get("maxHeartRateUsed"))
+            prof.setdefault("lthr", _num(pick.get("lactateThresholdHeartRateUsed")))
+            prof["rest_hr_garmin"] = _num(pick.get("restingHeartRateUsed"))
+
+    def race():
+        x = g.get_race_predictions() or {}
+        for k, name in (("time5K", "5k"), ("time10K", "10k"), ("timeHalfMarathon", "half"), ("timeMarathon", "marathon")):
+            prof["pred_" + name] = _num(x.get(k))
+
+    def vo2():
+        x = g.get_max_metrics_latest() if hasattr(g, "get_max_metrics_latest") else g.get_max_metrics(date.today().isoformat())
+        prof["vo2max"] = _find((x or {}), "vo2MaxPreciseValue", "vo2MaxValue")
+
+    part("lthr", lt)
+    part("zones", zones)
+    part("race", race)
+    part("vo2max", vo2)
+    r = c.execute("SELECT AVG(rhr) a, COUNT(rhr) n FROM wellness WHERE rhr IS NOT NULL AND day>=?",
+                  ((date.today() - timedelta(days=14)).isoformat(),)).fetchone()
+    if r and r["n"] and r["n"] >= 5:
+        prof["rest_hr"] = round(r["a"])
+    prof = {k: v for k, v in prof.items() if v is not None}
+    prof["updated"] = date.today().isoformat()
+    c.execute("INSERT OR REPLACE INTO kv(k,v) VALUES('garmin_profile',?)", (json.dumps(prof),))
+    applied = {}
+    if get_settings(c).get("garmin_auto"):
+        for key in ("lthr", "max_hr", "rest_hr"):
+            if prof.get(key):
+                c.execute("INSERT OR REPLACE INTO settings(key,value) VALUES(?,?)", (key, json.dumps(float(prof[key]))))
+                applied[key] = prof[key]
+    c.commit()
+    return {"profile": prof, "applied": applied, "errors": notes}
