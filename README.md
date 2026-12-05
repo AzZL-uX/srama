@@ -1,0 +1,52 @@
+# SRAMA
+
+Aplikasi latihan pribadi berbasis web (jalan lokal di laptop). Menggabungkan fitur yang kamu sorot:
+
+| Fitur | Di mana |
+|---|---|
+| Dashboard kesehatan (tidur, HRV, resting HR, Body Battery, Readiness, stres) | tab **Kesehatan** dan **Ringkasan** |
+| Analisis beban jangka panjang yang bisa diatur (CTL / ATL / TSB) | tab **Beban**, parameter di **Pengaturan** |
+| Kalender, workout builder, pembuat rencana menuju lomba | tab **Kalender** dan **Rencana** |
+| Courses / rute GPX (peta, profil elevasi, unduh) | tab **Rute** |
+| Tidak wajib jam Garmin | impor file FIT/GPX dari jam apa pun (Coros dll) |
+
+Sumber data awal: **Garmin** (sinkron langsung) dan **Coros** (impor file FIT).
+
+## Pasang (Windows, PowerShell)
+```powershell
+# ekstrak zip ke D:\Tools\srama, lalu:
+cd D:\Tools\srama
+python -m venv .venv
+.venv\Scripts\pip install -e .
+.venv\Scripts\srama
+```
+Buka http://127.0.0.1:8765 di browser.
+
+- Login Garmin: kalau `garmin-mcp-lite-login` sudah pernah kamu jalankan, token di `C:\Users\<nama>\.garminconnect` dipakai bersama, tidak perlu login lagi.
+  Kalau belum: `.venv\Scripts\srama-garmin-login`.
+- Data tersimpan di `~/.srama/srama.db` (SQLite, bisa dicadangkan dengan menyalin file itu).
+- Coba tampilan dengan data palsu tanpa menyentuh data aslimu:
+  ```powershell
+  $env:SRAMA_DB="$HOME\.srama\demo.db"
+  .venv\Scripts\srama-demo
+  .venv\Scripts\srama
+  ```
+
+## Langkah pertama
+1. **Pengaturan**: isi HR istirahat dan LTHR (HR ambang). Ini menentukan perhitungan load. Nilai bawaan hanya tebakan.
+2. **Pengaturan, Sinkron Garmin** (mis. 60 hari). Aktivitas dan data wellness masuk.
+3. **Coros**: ekspor aktivitas sebagai `.fit` dari Coros Training Hub / aplikasi, lalu impor di Pengaturan.
+4. **Rencana**: isi lomba (mis. YKC10K 10 Jan 2027, BTS 70K 6 Nov 2027), Pratinjau, lalu Simpan ke Kalender.
+
+## Batasan yang jujur
+- Garmin tidak punya API resmi untuk individu. Sinkron memakai `python-garminconnect` (tidak resmi), jadi bisa putus bila Garmin mengubah login.
+- Parser data wellness Garmin ditulis dari struktur respons yang diketahui tapi **belum diuji dengan akun asli**. Tiap metrik diambil terpisah; bila ada yang kosong, laporan kegagalannya muncul di notifikasi setelah sinkron.
+- Impor FIT belum diuji dengan file Coros asli. Bila ada file yang gagal, kirim pesan errornya.
+- Coros belum punya sinkron langsung (belum ada jalur API individu yang saya verifikasi).
+- Generator rencana berbasis aturan sederhana (base, build, peak, taper) dan bukan pengganti pelatih. Edit semua workout sesuai kondisimu.
+- Load berbasis HR (mirip hrTSS), bukan daya. Angka CTL/ATL tidak sama persis dengan Garmin, Intervals.icu, atau TrainingPeaks.
+- Peta memakai tile OpenStreetMap (butuh internet); Chart.js dan Leaflet sudah disertakan lokal.
+- Untuk akses dari HP di jaringan rumah: jalankan dengan `SRAMA_HOST=0.0.0.0` (tanpa login, jadi hanya di jaringan tepercaya).
+
+## Catatan nama
+Aplikasi ini awalnya bernama TrainLab. Jika `~/.trainlab/trainlab.db` sudah ada dan `~/.srama/srama.db` belum, SRAMA otomatis memakai file lama itu supaya data tidak hilang.

@@ -1,0 +1,133 @@
+"""Garmin Connect sync via python-garminconnect (unofficial). Login once with `srama-garmin-login`."""
+from __future__ import annotations
+
+import json
+import os
+import time
+from datetime import date, timedelta
+from getpass import getpass
+
+from .metrics import activity_load
+
+TOKEN_DIR = os.path.expanduser(os.environ.get("GARMINTOKENS", "~/.garminconnect"))
+
+
+def login_cli() -> None:
+    from garminconnect import Garmin
+
+    email = os.environ.get("GARMIN_EMAIL") or input("Garmin email: ")
+    pw = os.environ.get("GARMIN_PASSWORD") or getpass("Garmin password: ")
+    g = Garmin(email, pw, prompt_mfa=lambda: input("MFA code: ").strip())
+    g.login(TOKEN_DIR)
+    print("OK - tokens saved in", TOKEN_DIR)
+
+
+def _client():
+    from garminconnect import Garmin
+
+    g = Garmin()
+    g.login(TOKEN_DIR)
+    return g
+
+
+def _first(v, *path):
+    for k in path:
+        if v is None:
+            return None
+        if isinstance(v, list):
+            v = v[0] if v else None
+        v = v.get(k) if isinstance(v, dict) else None
+    return v
+
+
+def sync_activities(c, s: dict, days: int = 30) -> int:
+    g = _client()
+    start = (date.today() - timedelta(days=days)).isoformat()
+    acts = g.get_activities_by_date(start, date.today().isoformat())
+    n = 0
+    for a in acts:
+        row = {
+            "source": "garmin", "ext_id": str(a.get("activityId")),
+            "start_time": a.get("startTimeLocal"), "day": (a.get("startTimeLocal") or "")[:10],
+            "sport": (a.get("activityType") or {}).get("typeKey"), "name": a.get("activityName"),
+            "distance_m": a.get("distance"), "duration_s": a.get("duration"),
+            "elev_gain_m": a.get("elevationGain"), "avg_hr": a.get("averageHR"),
+            "max_hr": a.get("maxHR"), "calories": a.get("calories"),
+        }
+        if not row["start_time"]:
+            continue
+        row["load"] = activity_load(row, s)
+        c.execute(
+            """INSERT INTO activities(source,ext_id,start_time,day,sport,name,distance_m,duration_s,elev_gain_m,avg_hr,max_hr,calories,load)
+               VALUES(:source,:ext_id,:start_time,:day,:sport,:name,:distance_m,:duration_s,:elev_gain_m,:avg_hr,:max_hr,:calories,:load)
+               ON CONFLICT(source,ext_id) DO UPDATE SET name=excluded.name, load=excluded.load,
+               distance_m=excluded.distance_m, duration_s=excluded.duration_s, elev_gain_m=excluded.elev_gain_m,
+               avg_hr=excluded.avg_hr, max_hr=excluded.max_hr, calories=excluded.calories""",
+            row,
+        )
+        n += 1
+    c.commit()
+    return n
+
+
+def sync_wellness(c, days: int = 14) -> dict:
+    """Best-effort: each metric is fetched separately so one failure does not lose the rest."""
+    g = _client()
+    ok = 0
+    errors: list[str] = []
+    for i in range(days):
+        d = (date.today() - timedelta(days=i)).isoformat()
+        r: dict = {"day": d, "source": "garmin"}
+
+        def tryit(label, fn):
+            try:
+                fn()
+            except Exception as e:  # noqa: BLE001
+                errors.append(f"{d} {label}: {type(e).__name__}")
+
+        def sl():
+            x = g.get_sleep_data(d)
+            dto = (x or {}).get("dailySleepDTO") or {}
+            r["sleep_s"] = dto.get("sleepTimeSeconds")
+            r["sleep_score"] = _first(dto, "sleepScores", "overall", "value")
+
+        def hv():
+            x = g.get_hrv_data(d) or {}
+            r["hrv"] = _first(x, "hrvSummary", "lastNightAvg")
+            r["hrv_status"] = _first(x, "hrvSummary", "status")
+
+        def rh():
+            x = g.get_rhr_day(d) or {}
+            r["rhr"] = _first(x, "allMetrics", "metricsMap", "WELLNESS_RESTING_HEART_RATE", "value")
+
+        def bb():
+            x = g.get_body_battery(d, d) or []
+            vals = [p[1] for p in (_first(x, "bodyBatteryValuesArray") or []) if len(p) > 1 and p[1] is not None]
+            if vals:
+                r["bb_high"], r["bb_low"] = max(vals), min(vals)
+
+        def tr():
+            x = g.get_training_readiness(d) or []
+            r["readiness"] = _first(x, "score")
+
+        def st():
+            x = g.get_stress_data(d) or {}
+            r["stress"] = x.get("avgStressLevel")
+
+        def sp():
+            x = g.get_user_summary(d) or {}
+            r["steps"] = x.get("totalSteps")
+
+        for label, fn in (("sleep", sl), ("hrv", hv), ("rhr", rh), ("bb", bb), ("readiness", tr), ("stress", st), ("steps", sp)):
+            tryit(label, fn)
+            time.sleep(0.15)
+        cols = ["sleep_s", "sleep_score", "hrv", "hrv_status", "rhr", "bb_high", "bb_low", "readiness", "stress", "steps"]
+        if any(r.get(k) is not None for k in cols):
+            for k in cols:
+                r.setdefault(k, None)
+            c.execute(
+                f"INSERT OR REPLACE INTO wellness(day,source,{','.join(cols)}) VALUES(:day,:source,{','.join(':' + k for k in cols)})", r
+            )
+            ok += 1
+    c.commit()
+    return {"days_saved": ok, "errors": errors[:20]}

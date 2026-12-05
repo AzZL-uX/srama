@@ -1,0 +1,321 @@
+"""SRAMA API + static web UI. Run: srama  (http://127.0.0.1:8765)"""
+from __future__ import annotations
+
+import json
+import os
+from datetime import date, datetime, timedelta
+
+from fastapi import FastAPI, File, HTTPException, UploadFile
+from fastapi.responses import FileResponse, PlainTextResponse
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel
+
+from . import garmin_sync, importers, metrics, planner
+from .db import get_db, get_settings, save_settings
+
+HERE = os.path.dirname(__file__)
+app = FastAPI(title="SRAMA")
+
+
+# ---------- helpers ----------
+def rows(cur) -> list[dict]:
+    return [dict(r) for r in cur.fetchall()]
+
+
+def since(days: int) -> str:
+    return (date.today() - timedelta(days=days)).isoformat()
+
+
+# ---------- settings ----------
+@app.get("/api/settings")
+def api_settings():
+    c = get_db()
+    return get_settings(c)
+
+
+@app.put("/api/settings")
+def api_settings_put(body: dict):
+    c = get_db()
+    s = save_settings(c, body)
+    n = metrics.recompute_loads(c, s)
+    return {"settings": s, "activities_recomputed": n}
+
+
+# ---------- data ----------
+@app.get("/api/activities")
+def api_activities(days: int = 60):
+    c = get_db()
+    return rows(c.execute("SELECT * FROM activities WHERE day>=? ORDER BY start_time DESC", (since(days),)))
+
+
+@app.get("/api/wellness")
+def api_wellness(days: int = 60):
+    c = get_db()
+    return rows(c.execute("SELECT * FROM wellness WHERE day>=? ORDER BY day", (since(days),)))
+
+
+@app.get("/api/pmc")
+def api_pmc(days: int = 180):
+    c = get_db()
+    return metrics.pmc(c, get_settings(c), days)
+
+
+@app.get("/api/weekly")
+def api_weekly(weeks: int = 12):
+    c = get_db()
+    return metrics.weekly_totals(c, weeks)
+
+
+@app.get("/api/summary")
+def api_summary():
+    c = get_db()
+    s = get_settings(c)
+    pm = metrics.pmc(c, s, 30)
+    last = pm[-1] if pm else None
+    w = c.execute("SELECT * FROM wellness ORDER BY day DESC LIMIT 1").fetchone()
+    today = date.today()
+    monday = today - timedelta(days=today.weekday())
+    sunday = monday + timedelta(days=6)
+    plan = rows(c.execute("SELECT * FROM planned WHERE day BETWEEN ? AND ? ORDER BY day", (monday.isoformat(), sunday.isoformat())))
+    done = rows(c.execute("SELECT * FROM activities WHERE day BETWEEN ? AND ? ORDER BY day", (monday.isoformat(), sunday.isoformat())))
+    nxt = c.execute("SELECT * FROM planned WHERE kind='race' AND day>=? ORDER BY day LIMIT 1", (today.isoformat(),)).fetchone()
+    return {
+        "pmc": last, "wellness": dict(w) if w else None, "week_planned": plan, "week_done": done,
+        "week_target_load": round(sum(p["target_load"] or 0 for p in plan)),
+        "week_done_load": round(sum(a["load"] or 0 for a in done)),
+        "next_race": dict(nxt) if nxt else None,
+    }
+
+
+# ---------- sync & import ----------
+class SyncReq(BaseModel):
+    days: int = 30
+
+
+@app.post("/api/sync/garmin")
+def api_sync_garmin(req: SyncReq):
+    c = get_db()
+    s = get_settings(c)
+    try:
+        n = garmin_sync.sync_activities(c, s, req.days)
+        w = garmin_sync.sync_wellness(c, min(req.days, 30))
+    except Exception as e:  # noqa: BLE001
+        raise HTTPException(502, f"Sync Garmin gagal: {e}. Jalankan `srama-garmin-login` bila token kedaluwarsa.")
+    return {"activities": n, **w}
+
+
+@app.post("/api/import/fit")
+async def api_import_fit(source: str = "file", files: list[UploadFile] = File(...)):
+    c = get_db()
+    s = get_settings(c)
+    added, skipped, errs = 0, 0, []
+    for f in files:
+        try:
+            a = importers.parse_fit(await f.read())
+            if not a:
+                skipped += 1
+                continue
+            a.update(source=source, day=a["start_time"][:10])
+            a["load"] = metrics.activity_load(a, s)
+            cur = c.execute(
+                """INSERT OR IGNORE INTO activities(source,ext_id,start_time,day,sport,name,distance_m,duration_s,elev_gain_m,avg_hr,max_hr,calories,load)
+                   VALUES(:source,:ext_id,:start_time,:day,:sport,:name,:distance_m,:duration_s,:elev_gain_m,:avg_hr,:max_hr,:calories,:load)""", a)
+            added += cur.rowcount
+            skipped += 0 if cur.rowcount else 1
+        except Exception as e:  # noqa: BLE001
+            errs.append(f"{f.filename}: {e}")
+    c.commit()
+    return {"added": added, "skipped": skipped, "errors": errs}
+
+
+# ---------- planned workouts / calendar ----------
+class Planned(BaseModel):
+    day: str
+    title: str
+    sport: str = "running"
+    kind: str = "easy"
+    duration_min: float = 0
+    target_load: float = 0
+    steps: list = []
+    notes: str = ""
+
+
+def _step_minutes(steps: list) -> float:
+    tot = 0.0
+    for st in steps:
+        tot += float(st.get("min") or 0) * float(st.get("reps") or 1)
+    return tot
+
+
+@app.get("/api/planned")
+def api_planned(start: str, end: str):
+    c = get_db()
+    r = rows(c.execute("SELECT * FROM planned WHERE day BETWEEN ? AND ? ORDER BY day", (start, end)))
+    for x in r:
+        x["steps"] = json.loads(x["steps"] or "[]")
+    return r
+
+
+@app.post("/api/planned")
+def api_planned_add(p: Planned):
+    c = get_db()
+    if not p.duration_min and p.steps:
+        p.duration_min = _step_minutes(p.steps)
+    cur = c.execute("INSERT INTO planned(day,title,sport,kind,duration_min,target_load,steps,notes) VALUES(?,?,?,?,?,?,?,?)",
+                    (p.day, p.title, p.sport, p.kind, p.duration_min, p.target_load, json.dumps(p.steps), p.notes))
+    c.commit()
+    return {"id": cur.lastrowid}
+
+
+@app.put("/api/planned/{pid}")
+def api_planned_put(pid: int, p: Planned):
+    c = get_db()
+    if not p.duration_min and p.steps:
+        p.duration_min = _step_minutes(p.steps)
+    c.execute("UPDATE planned SET day=?,title=?,sport=?,kind=?,duration_min=?,target_load=?,steps=?,notes=? WHERE id=?",
+              (p.day, p.title, p.sport, p.kind, p.duration_min, p.target_load, json.dumps(p.steps), p.notes, pid))
+    c.commit()
+    return {"ok": True}
+
+
+@app.delete("/api/planned/{pid}")
+def api_planned_del(pid: int):
+    c = get_db()
+    c.execute("DELETE FROM planned WHERE id=?", (pid,))
+    c.commit()
+    return {"ok": True}
+
+
+@app.get("/api/planned/{pid}/export", response_class=PlainTextResponse)
+def api_planned_export(pid: int):
+    c = get_db()
+    r = c.execute("SELECT * FROM planned WHERE id=?", (pid,)).fetchone()
+    if not r:
+        raise HTTPException(404)
+    lines = [f"{r['title']}  ({r['day']})", f"Durasi: {r['duration_min']:.0f} menit | Target load: {r['target_load']:.0f}", ""]
+    for st in json.loads(r["steps"] or "[]"):
+        rep = f"{st['reps']}x " if st.get("reps", 1) > 1 else ""
+        lines.append(f"- {st.get('kind', '')}: {rep}{st.get('min', 0)} menit  {st.get('target', '')}")
+    if r["notes"]:
+        lines += ["", r["notes"]]
+    return "\n".join(lines)
+
+
+# ---------- plans ----------
+class PlanReq(BaseModel):
+    name: str
+    race_date: str
+    distance_km: float
+    elev_gain_m: float = 0
+    days_per_week: int = 5
+    long_day: str = "sat"
+    strength_days: int = 1
+    save: bool = False
+
+
+@app.post("/api/plans/generate")
+def api_plan_generate(req: PlanReq):
+    c = get_db()
+    pm = metrics.pmc(c, get_settings(c), 30)
+    ctl = pm[-1]["ctl"] if pm else 20.0
+    try:
+        out = planner.generate(req.name, req.race_date, req.distance_km, req.elev_gain_m, req.days_per_week,
+                               req.long_day, ctl, strength_days=req.strength_days)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    out["current_ctl"] = ctl
+    if req.save:
+        cur = c.execute("INSERT INTO plans(name,race_date,distance_km,elev_gain_m,created) VALUES(?,?,?,?,?)",
+                        (req.name, req.race_date, req.distance_km, req.elev_gain_m, datetime.now().isoformat(timespec="seconds")))
+        pid = cur.lastrowid
+        for s in out["sessions"]:
+            c.execute("INSERT INTO planned(plan_id,day,title,sport,kind,duration_min,target_load,steps,notes) VALUES(?,?,?,?,?,?,?,?,?)",
+                      (pid, s["day"], s["title"], s["sport"], s["kind"], s["duration_min"], s["target_load"], json.dumps(s["steps"]), s["notes"]))
+        c.commit()
+        out["plan_id"] = pid
+    return out
+
+
+@app.get("/api/plans")
+def api_plans():
+    c = get_db()
+    return rows(c.execute("SELECT * FROM plans ORDER BY race_date"))
+
+
+@app.delete("/api/plans/{pid}")
+def api_plan_del(pid: int):
+    c = get_db()
+    c.execute("DELETE FROM planned WHERE plan_id=?", (pid,))
+    c.execute("DELETE FROM plans WHERE id=?", (pid,))
+    c.commit()
+    return {"ok": True}
+
+
+# ---------- courses ----------
+@app.get("/api/courses")
+def api_courses():
+    c = get_db()
+    return rows(c.execute("SELECT id,name,distance_km,gain_m,loss_m,created FROM courses ORDER BY id DESC"))
+
+
+@app.post("/api/courses")
+async def api_course_add(file: UploadFile = File(...)):
+    data = await file.read()
+    try:
+        info = importers.parse_gpx(data, os.path.splitext(file.filename or "Rute")[0])
+    except Exception as e:  # noqa: BLE001
+        raise HTTPException(400, f"GPX tidak valid: {e}")
+    c = get_db()
+    cur = c.execute("INSERT INTO courses(name,distance_km,gain_m,loss_m,points,gpx,created) VALUES(?,?,?,?,?,?,?)",
+                    (info["name"], info["distance_km"], info["gain_m"], info["loss_m"], info["points"], data.decode("utf-8", "ignore"),
+                     datetime.now().isoformat(timespec="seconds")))
+    c.commit()
+    return {"id": cur.lastrowid, **{k: v for k, v in info.items() if k != "points"}}
+
+
+@app.get("/api/courses/{cid}")
+def api_course(cid: int):
+    c = get_db()
+    r = c.execute("SELECT id,name,distance_km,gain_m,loss_m,points FROM courses WHERE id=?", (cid,)).fetchone()
+    if not r:
+        raise HTTPException(404)
+    d = dict(r)
+    d["points"] = json.loads(d["points"])
+    return d
+
+
+@app.get("/api/courses/{cid}/gpx")
+def api_course_gpx(cid: int):
+    c = get_db()
+    r = c.execute("SELECT name,gpx FROM courses WHERE id=?", (cid,)).fetchone()
+    if not r:
+        raise HTTPException(404)
+    return PlainTextResponse(r["gpx"], media_type="application/gpx+xml",
+                             headers={"Content-Disposition": f'attachment; filename="{r["name"]}.gpx"'})
+
+
+@app.delete("/api/courses/{cid}")
+def api_course_del(cid: int):
+    c = get_db()
+    c.execute("DELETE FROM courses WHERE id=?", (cid,))
+    c.commit()
+    return {"ok": True}
+
+
+# ---------- UI ----------
+@app.get("/")
+def index():
+    return FileResponse(os.path.join(HERE, "static", "index.html"))
+
+
+app.mount("/static", StaticFiles(directory=os.path.join(HERE, "static")), name="static")
+
+
+def main() -> None:
+    import uvicorn
+
+    uvicorn.run(app, host=os.environ.get("SRAMA_HOST", "127.0.0.1"), port=int(os.environ.get("SRAMA_PORT", "8765")))
+
+
+def garmin_login() -> None:
+    garmin_sync.login_cli()

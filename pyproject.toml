@@ -1,0 +1,21 @@
+[project]
+name = "srama"
+version = "0.1.0"
+description = "Aplikasi latihan pribadi: dashboard kesehatan, analisis beban, kalender/rencana, rute GPX (Garmin + file FIT/GPX)"
+requires-python = ">=3.12"
+dependencies = ["fastapi>=0.110", "uvicorn>=0.29", "python-multipart", "fitparse", "garminconnect>=0.3.2", "curl_cffi"]
+
+[project.scripts]
+srama = "srama.app:main"
+srama-garmin-login = "srama.app:garmin_login"
+srama-demo = "srama.demo:main"
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools]
+packages = ["srama"]
+
+[tool.setuptools.package-data]
+srama = ["static/*", "static/vendor/*", "static/vendor/images/*"]

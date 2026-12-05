@@ -1,0 +1,330 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SRAMA</title>
+<link rel="stylesheet" href="/static/vendor/leaflet.css">
+<style>
+:root{--bg:#14161a;--panel:#1d2025;--panel2:#252930;--line:#323741;--txt:#e6e8ec;--mute:#9aa1ad;--acc:#f2c744;--ok:#5cc98a;--warn:#ef8d4a;--bad:#e5635e;--blue:#5aa9e6}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--txt);font:14px/1.45 system-ui,Segoe UI,Roboto,sans-serif}
+header{display:flex;align-items:center;gap:18px;padding:10px 18px;border-bottom:1px solid var(--line);background:var(--panel);position:sticky;top:0;z-index:5;flex-wrap:wrap}
+header h1{font-size:17px;margin:0;color:var(--acc)}
+nav{display:flex;gap:4px;flex-wrap:wrap}
+nav button{background:none;border:0;color:var(--mute);padding:7px 12px;border-radius:6px;cursor:pointer;font:inherit}
+nav button.on{background:var(--panel2);color:var(--txt)}
+main{padding:18px;max-width:1200px;margin:auto}
+.view{display:none}.view.on{display:block}
+.grid{display:grid;gap:12px}
+.cards{grid-template-columns:repeat(auto-fit,minmax(150px,1fr))}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:12px 14px}
+.card .k{color:var(--mute);font-size:12px}.card .v{font-size:24px;font-weight:600;margin-top:2px}.card .s{color:var(--mute);font-size:12px}
+.box{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:14px;margin-top:14px}
+.box h3{margin:0 0 10px;font-size:14px;color:var(--mute);font-weight:600}
+.two{grid-template-columns:repeat(auto-fit,minmax(340px,1fr))}
+table{width:100%;border-collapse:collapse}th,td{text-align:left;padding:6px 8px;border-bottom:1px solid var(--line)}th{color:var(--mute);font-weight:500;font-size:12px}
+input,select,textarea,button.b{background:var(--panel2);border:1px solid var(--line);color:var(--txt);border-radius:6px;padding:7px 9px;font:inherit}
+button.b{cursor:pointer}button.b.pri{background:var(--acc);color:#222;border-color:var(--acc);font-weight:600}button.b.del{color:var(--bad)}
+label{display:block;color:var(--mute);font-size:12px;margin:8px 0 3px}
+.row{display:flex;gap:10px;flex-wrap:wrap;align-items:end}.row>div{flex:1;min-width:100px}.row>div input,.row>div select,.row>div textarea{width:100%;min-width:0}
+.srow{display:grid;grid-template-columns:110px 64px 72px 1fr 38px;gap:6px;margin-bottom:5px}.srow input,.srow select{width:100%;min-width:0}.shead{color:var(--mute);font-size:11px}
+.bar{height:8px;background:var(--panel2);border-radius:5px;overflow:hidden}.bar i{display:block;height:100%;background:var(--acc)}
+.cal{display:grid;grid-template-columns:repeat(7,1fr);gap:4px}.cal .h{color:var(--mute);font-size:12px;text-align:center}
+.cell{background:var(--panel);border:1px solid var(--line);border-radius:6px;min-height:92px;padding:4px;cursor:pointer;overflow:hidden}
+.cell.out{opacity:.4}.cell.today{border-color:var(--acc)}.cell .d{font-size:11px;color:var(--mute)}
+.chip{font-size:11px;border-radius:4px;padding:1px 5px;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.chip.p{border:1px dashed var(--blue);color:var(--blue)}.chip.a{background:#2c4a3a;color:#b9ecce}.chip.r{background:var(--bad);color:#fff}
+.modal{position:fixed;inset:0;background:#000a;display:none;align-items:center;justify-content:center;z-index:20;padding:12px}.modal.on{display:flex}
+.modal .in{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:16px;width:min(640px,100%);max-height:92vh;overflow:auto}
+.tag{display:inline-block;padding:1px 7px;border-radius:10px;font-size:11px;background:var(--panel2);color:var(--mute)}
+.ph-base{color:var(--blue)}.ph-build{color:var(--warn)}.ph-peak{color:var(--bad)}.ph-taper{color:var(--ok)}
+.muted{color:var(--mute)}.note{font-size:12px;color:var(--mute);margin-top:6px}
+#map{height:380px;border-radius:8px}
+canvas{max-height:300px}
+.toast{position:fixed;bottom:16px;right:16px;background:var(--panel2);border:1px solid var(--line);padding:10px 14px;border-radius:8px;display:none;z-index:30;max-width:360px}
+</style>
+</head>
+<body>
+<header>
+  <h1>SRAMA</h1>
+  <nav id="nav"></nav>
+</header>
+<main>
+
+<section class="view" id="v-home">
+  <div class="grid cards" id="home-cards"></div>
+  <div class="grid two">
+    <div class="box"><h3>Minggu ini: rencana vs realisasi</h3><div id="home-week"></div></div>
+    <div class="box"><h3>Lomba berikutnya</h3><div id="home-race" class="muted">Belum ada rencana.</div></div>
+  </div>
+</section>
+
+<section class="view" id="v-health">
+  <div class="row"><div style="max-width:160px"><label>Rentang</label><select id="h-days" onchange="loadHealth()"><option value="30">30 hari</option><option value="60" selected>60 hari</option><option value="120">120 hari</option></select></div></div>
+  <div class="grid two">
+    <div class="box"><h3>HRV semalam (ms)</h3><canvas id="c-hrv"></canvas></div>
+    <div class="box"><h3>Resting HR (bpm)</h3><canvas id="c-rhr"></canvas></div>
+    <div class="box"><h3>Tidur (jam) dan skor</h3><canvas id="c-sleep"></canvas></div>
+    <div class="box"><h3>Body Battery (tertinggi / terendah)</h3><canvas id="c-bb"></canvas></div>
+    <div class="box"><h3>Training Readiness</h3><canvas id="c-ready"></canvas></div>
+    <div class="box"><h3>Stres rata-rata</h3><canvas id="c-stress"></canvas></div>
+  </div>
+  <p class="note" id="h-empty"></p>
+</section>
+
+<section class="view" id="v-load">
+  <div class="row"><div style="max-width:160px"><label>Rentang</label><select id="l-days" onchange="loadLoad()"><option value="90">90 hari</option><option value="180" selected>180 hari</option><option value="365">1 tahun</option></select></div></div>
+  <div class="box"><h3>Fitness (CTL), kelelahan (ATL), form (TSB) dan load harian</h3><canvas id="c-pmc"></canvas>
+    <p class="note">Form (TSB) positif = segar; sekitar -10 sampai -30 = zona latihan produktif; di bawah -30 = risiko kelelahan. Load dihitung dari HR (lihat Pengaturan), jadi bisa kamu atur.</p></div>
+  <div class="box"><h3>Ringkasan mingguan</h3><table id="t-week"></table></div>
+</section>
+
+<section class="view" id="v-cal">
+  <div class="row" style="align-items:center">
+    <button class="b" onclick="calMove(-1)">&larr;</button><b id="cal-title" style="min-width:150px;text-align:center"></b><button class="b" onclick="calMove(1)">&rarr;</button>
+    <button class="b" onclick="calToday()">Hari ini</button>
+    <span class="muted" style="flex:1">Garis putus-putus = rencana, hijau = sudah dilakukan. Klik hari untuk menambah/ubah workout.</span>
+  </div>
+  <div class="cal" id="cal" style="margin-top:12px"></div>
+</section>
+
+<section class="view" id="v-plan">
+  <div class="box"><h3>Buat rencana menuju lomba</h3>
+    <div class="row">
+      <div><label>Nama lomba</label><input id="p-name" value="BTS 70K"></div>
+      <div><label>Tanggal lomba</label><input id="p-date" type="date"></div>
+      <div><label>Jarak (km)</label><input id="p-dist" type="number" value="70"></div>
+      <div><label>Elevasi naik (m)</label><input id="p-elev" type="number" value="3500"></div>
+    </div>
+    <div class="row">
+      <div><label>Hari latihan / minggu</label><select id="p-dpw"><option>3</option><option>4</option><option selected>5</option><option>6</option></select></div>
+      <div><label>Hari long run</label><select id="p-long"><option value="sat">Sabtu</option><option value="sun">Minggu</option><option value="fri">Jumat</option><option value="mon">Senin</option></select></div>
+      <div><label>Strength / minggu</label><select id="p-str"><option>0</option><option selected>1</option><option>2</option></select></div>
+      <div style="flex:0"><button class="b pri" onclick="genPlan(false)">Pratinjau</button></div>
+    </div>
+    <p class="note">Generator berbasis aturan (base, build, peak, taper) dari fitness (CTL) kamu sekarang. Ini titik awal, semua workout bisa diedit di Kalender. Bukan pengganti pelatih.</p>
+  </div>
+  <div class="box" id="p-prev" style="display:none"><h3>Pratinjau <span id="p-sum" class="muted"></span></h3><canvas id="c-plan"></canvas><div style="margin-top:10px"><button class="b pri" onclick="genPlan(true)">Simpan ke Kalender</button></div></div>
+  <div class="box"><h3>Rencana tersimpan</h3><table id="t-plans"></table></div>
+</section>
+
+<section class="view" id="v-course">
+  <div class="box"><h3>Rute / Courses</h3>
+    <div class="row"><div><label>Unggah GPX</label><input type="file" id="gpx-file" accept=".gpx"></div><div style="flex:0"><button class="b pri" onclick="upGpx()">Unggah</button></div></div>
+  </div>
+  <div class="grid two">
+    <div class="box"><h3>Daftar rute</h3><table id="t-course"></table></div>
+    <div class="box"><h3 id="course-title">Peta</h3><div id="map"></div><canvas id="c-elev" style="margin-top:10px"></canvas></div>
+  </div>
+</section>
+
+<section class="view" id="v-set">
+  <div class="grid two">
+    <div class="box"><h3>Sumber data</h3>
+      <label>Sinkron Garmin Connect (hari ke belakang)</label>
+      <div class="row"><div><input id="s-days" type="number" value="30"></div><div style="flex:0"><button class="b pri" onclick="syncGarmin()">Sinkron Garmin</button></div></div>
+      <p class="note">Login Garmin dilakukan sekali di terminal: <code>srama-garmin-login</code>. Token disimpan di ~/.garminconnect.</p>
+      <label style="margin-top:16px">Impor file FIT (Coros, Garmin, atau jam lain)</label>
+      <div class="row"><div><input type="file" id="fit-files" accept=".fit" multiple></div>
+        <div style="max-width:130px"><select id="fit-src"><option value="coros">Coros</option><option value="garmin">Garmin</option><option value="file">Lainnya</option></select></div>
+        <div style="flex:0"><button class="b pri" onclick="upFit()">Impor</button></div></div>
+      <p class="note">Di aplikasi Coros / Training Hub, ekspor aktivitas sebagai .fit lalu impor di sini.</p>
+    </div>
+    <div class="box"><h3>Parameter beban (bisa diatur)</h3><div id="set-form"></div>
+      <button class="b pri" style="margin-top:12px" onclick="saveSet()">Simpan dan hitung ulang</button>
+      <p class="note">Load aktivitas = jam x ((HR rata-rata - HR istirahat) / (LTHR - HR istirahat))^2 x 100, ditambah bonus elevasi untuk lari/hiking. Aktivitas tanpa HR memakai load per jam bawaan.</p>
+    </div>
+  </div>
+</section>
+</main>
+
+<div class="modal" id="modal"><div class="in" id="modal-in"></div></div>
+<div class="toast" id="toast"></div>
+
+<script src="/static/vendor/chart.umd.js"></script>
+<script src="/static/vendor/leaflet.js"></script>
+<script>
+const $=id=>document.getElementById(id);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const iso=d=>{const z=new Date(d.getTime()-d.getTimezoneOffset()*6e4);return z.toISOString().slice(0,10)};
+const pad=n=>String(n).padStart(2,'0');
+async function api(path,opt={}){
+  const o={...opt};
+  if(o.json!==undefined){o.method=o.method||'POST';o.headers={'Content-Type':'application/json'};o.body=JSON.stringify(o.json);delete o.json}
+  const r=await fetch(path,o); let d=null; try{d=await r.json()}catch(e){}
+  if(!r.ok) throw new Error((d&&d.detail)||r.statusText); return d;
+}
+function toast(m,ms=4500){const t=$('toast');t.textContent=m;t.style.display='block';clearTimeout(t._t);t._t=setTimeout(()=>t.style.display='none',ms)}
+const charts={};
+function chart(id,cfg){if(charts[id])charts[id].destroy();charts[id]=new Chart($(id),cfg);return charts[id]}
+const gridC='#323741',tickC='#9aa1ad';
+function baseOpts(extra={}){return {responsive:true,interaction:{mode:'index',intersect:false},plugins:{legend:{labels:{color:tickC,boxWidth:10}}},scales:{x:{ticks:{color:tickC,maxTicksLimit:8},grid:{color:gridC}},y:{ticks:{color:tickC},grid:{color:gridC}}},...extra}}
+function line(id,labels,sets,opts){return chart(id,{type:'line',data:{labels,datasets:sets.map(s=>({tension:.25,pointRadius:0,borderWidth:2,spanGaps:true,...s}))},options:opts||baseOpts()})}
+
+const VIEWS=[['home','Ringkasan'],['health','Kesehatan'],['load','Beban'],['cal','Kalender'],['plan','Rencana'],['course','Rute'],['set','Pengaturan']];
+const LOADERS={home:loadHome,health:loadHealth,load:loadLoad,cal:loadCal,plan:loadPlans,course:loadCourses,set:loadSet};
+$('nav').innerHTML=VIEWS.map(([k,n])=>`<button data-v="${k}" onclick="show('${k}')">${n}</button>`).join('');
+function show(k){
+  VIEWS.forEach(([v])=>{$('v-'+v).classList.toggle('on',v===k)});
+  document.querySelectorAll('#nav button').forEach(b=>b.classList.toggle('on',b.dataset.v===k));
+  location.hash=k; LOADERS[k]().catch(e=>toast(e.message));
+}
+
+/* ---------- Ringkasan ---------- */
+const SPORT_ID={running:'Lari',trail_running:'Trail',strength_training:'Strength',hiit:'HIIT',cycling:'Sepeda',walking:'Jalan',hiking:'Hiking'};
+const sp=s=>SPORT_ID[s]||s||'-';
+function card(k,v,s=''){return `<div class="card"><div class="k">${k}</div><div class="v">${v}</div><div class="s">${s}</div></div>`}
+async function loadHome(){
+  const d=await api('/api/summary'); const w=d.wellness||{}, p=d.pmc||{};
+  const h=x=>x==null?'-':x;
+  $('home-cards').innerHTML=
+    card('Training Readiness',h(w.readiness),w.day||'belum ada data')+
+    card('Tidur',w.sleep_s?(w.sleep_s/3600).toFixed(1)+' j':'-','skor '+h(w.sleep_score))+
+    card('HRV',h(w.hrv&&Math.round(w.hrv)),h(w.hrv_status))+
+    card('Resting HR',h(w.rhr&&Math.round(w.rhr)),'bpm')+
+    card('Body Battery',w.bb_high!=null?w.bb_high+' / '+w.bb_low:'-','tertinggi / terendah')+
+    card('Fitness (CTL)',h(p.ctl),'kelelahan (ATL) '+h(p.atl))+
+    card('Form (TSB)',h(p.tsb),p.tsb==null?'':p.tsb>5?'segar':p.tsb>-10?'netral':p.tsb>-30?'produktif':'lelah');
+  const pct=d.week_target_load?Math.min(100,d.week_done_load/d.week_target_load*100):0;
+  const done=d.week_done.map(a=>`<tr><td>${a.day.slice(5)}</td><td>${esc(sp(a.sport))}</td><td>${(a.distance_m/1000).toFixed(1)} km</td><td>${Math.round(a.duration_s/60)} mnt</td><td>${Math.round(a.load||0)}</td></tr>`).join('');
+  const plan=d.week_planned.map(a=>`<tr><td>${a.day.slice(5)}</td><td colspan="2">${esc(a.title)}</td><td>${Math.round(a.duration_min||0)} mnt</td><td>${Math.round(a.target_load||0)}</td></tr>`).join('');
+  $('home-week').innerHTML=`<div class="muted">Load: ${d.week_done_load} dari target ${d.week_target_load}</div><div class="bar" style="margin:6px 0 12px"><i style="width:${pct}%"></i></div>
+    <table><tr><th colspan="5">Rencana</th></tr>${plan||'<tr><td class="muted" colspan="5">Tidak ada rencana minggu ini</td></tr>'}<tr><th colspan="5">Sudah dilakukan</th></tr>${done||'<tr><td class="muted" colspan="5">Belum ada aktivitas</td></tr>'}</table>`;
+  if(d.next_race){const days=Math.ceil((new Date(d.next_race.day)-new Date(iso(new Date())))/864e5);
+    $('home-race').innerHTML=`<div style="font-size:18px;color:var(--txt)">${esc(d.next_race.title.replace('RACE: ',''))}</div><div>${d.next_race.day} &middot; <b style="color:var(--acc)">${days} hari lagi</b></div><div class="muted">${esc(d.next_race.notes||'')}</div>`}
+}
+
+/* ---------- Kesehatan ---------- */
+async function loadHealth(){
+  const d=await api('/api/wellness?days='+$('h-days').value);
+  $('h-empty').textContent=d.length?'':'Belum ada data wellness. Jalankan Sinkron Garmin di Pengaturan.';
+  const L=d.map(r=>r.day.slice(5)), col=k=>d.map(r=>r[k]);
+  line('c-hrv',L,[{label:'HRV',data:col('hrv'),borderColor:'#5cc98a'}]);
+  line('c-rhr',L,[{label:'RHR',data:col('rhr'),borderColor:'#e5635e'}]);
+  line('c-sleep',L,[{label:'Jam',data:d.map(r=>r.sleep_s?+(r.sleep_s/3600).toFixed(2):null),borderColor:'#5aa9e6'},{label:'Skor',data:col('sleep_score'),borderColor:'#9aa1ad',yAxisID:'y2'}],
+    baseOpts({scales:{x:{ticks:{color:tickC,maxTicksLimit:8},grid:{color:gridC}},y:{ticks:{color:tickC},grid:{color:gridC}},y2:{position:'right',ticks:{color:tickC},grid:{display:false}}}}));
+  line('c-bb',L,[{label:'Tertinggi',data:col('bb_high'),borderColor:'#f2c744'},{label:'Terendah',data:col('bb_low'),borderColor:'#ef8d4a'}]);
+  line('c-ready',L,[{label:'Readiness',data:col('readiness'),borderColor:'#f2c744'}]);
+  line('c-stress',L,[{label:'Stres',data:col('stress'),borderColor:'#ef8d4a'}]);
+}
+
+/* ---------- Beban ---------- */
+async function loadLoad(){
+  const [p,w]=await Promise.all([api('/api/pmc?days='+$('l-days').value),api('/api/weekly?weeks=12')]);
+  const L=p.map(r=>r.date.slice(5));
+  chart('c-pmc',{data:{labels:L,datasets:[
+    {type:'bar',label:'Load harian',data:p.map(r=>r.load),backgroundColor:'#5aa9e655',yAxisID:'y2'},
+    {type:'line',label:'Fitness (CTL)',data:p.map(r=>r.ctl),borderColor:'#5aa9e6',pointRadius:0,borderWidth:2,tension:.25},
+    {type:'line',label:'Kelelahan (ATL)',data:p.map(r=>r.atl),borderColor:'#e5635e',pointRadius:0,borderWidth:2,tension:.25},
+    {type:'line',label:'Form (TSB)',data:p.map(r=>r.tsb),borderColor:'#f2c744',pointRadius:0,borderWidth:2,tension:.25}]},
+    options:baseOpts({scales:{x:{ticks:{color:tickC,maxTicksLimit:10},grid:{color:gridC}},y:{ticks:{color:tickC},grid:{color:gridC}},y2:{position:'right',ticks:{color:tickC},grid:{display:false}}}})});
+  $('t-week').innerHTML='<tr><th>Minggu</th><th>Sesi</th><th>Km</th><th>Jam</th><th>Elevasi (m)</th><th>Load</th></tr>'+w.slice().reverse().map(r=>`<tr><td>${r.week_start}</td><td>${r.sessions}</td><td>${r.km}</td><td>${r.hours}</td><td>${r.elev_m}</td><td>${r.load}</td></tr>`).join('');
+}
+
+/* ---------- Kalender + workout builder ---------- */
+let cal=new Date(); cal.setDate(1);
+const calMove=n=>{cal.setMonth(cal.getMonth()+n);loadCal()}, calToday=()=>{cal=new Date();cal.setDate(1);loadCal()};
+async function loadCal(){
+  const y=cal.getFullYear(),m=cal.getMonth();
+  $('cal-title').textContent=cal.toLocaleDateString('id-ID',{month:'long',year:'numeric'});
+  const first=new Date(y,m,1), off=(first.getDay()+6)%7, start=new Date(y,m,1-off), end=new Date(start.getTime()+41*864e5);
+  const [pl,ac]=await Promise.all([api(`/api/planned?start=${iso(start)}&end=${iso(end)}`),api('/api/activities?days=500')]);
+  const P={},A={}; pl.forEach(x=>(P[x.day]??=[]).push(x)); ac.forEach(x=>(A[x.day]??=[]).push(x));
+  window._pl=pl; let h=['Sen','Sel','Rab','Kam','Jum','Sab','Min'].map(d=>`<div class="h">${d}</div>`).join('');
+  for(let i=0;i<42;i++){
+    const d=new Date(start.getTime()+i*864e5), k=iso(d);
+    const chips=(P[k]||[]).map(x=>`<div class="chip ${x.kind==='race'?'r':'p'}" onclick="event.stopPropagation();editW(${x.id})">${esc(x.title)}${x.duration_min?' '+Math.round(x.duration_min)+'m':''}</div>`).join('')+
+      (A[k]||[]).map(x=>`<div class="chip a">${esc(sp(x.sport))} ${x.distance_m>500?(x.distance_m/1000).toFixed(1)+'km ':''}${Math.round(x.duration_s/60)}m</div>`).join('');
+    h+=`<div class="cell ${d.getMonth()!==m?'out':''} ${k===iso(new Date())?'today':''}" onclick="editW(0,'${k}')"><div class="d">${d.getDate()}</div>${chips}</div>`;
+  }
+  $('cal').innerHTML=h;
+}
+let curSteps=[];
+function stepRow(s,i){return `<div class="srow">
+  <select onchange="curSteps[${i}].kind=this.value">${['warmup','work','rest','cooldown'].map(k=>`<option ${s.kind===k?'selected':''}>${k}</option>`).join('')}</select>
+  <input type="number" min="1" value="${s.reps||1}" title="ulangan" onchange="curSteps[${i}].reps=+this.value;sumSteps()">
+  <input type="number" step="0.5" value="${s.min||0}" title="menit" onchange="curSteps[${i}].min=+this.value;sumSteps()">
+  <input value="${esc(s.target||'')}" placeholder="target / catatan" onchange="curSteps[${i}].target=this.value">
+  <button class="b del" onclick="curSteps.splice(${i},1);drawSteps()">&times;</button></div>`}
+function drawSteps(){$('w-steps').innerHTML=curSteps.length?'<div class="srow shead"><span>Jenis</span><span>Ulang</span><span>Menit</span><span>Target</span><span></span></div>'+curSteps.map(stepRow).join(''):'<div class="muted">Belum ada langkah (opsional).</div>';sumSteps()}
+function sumSteps(){const t=curSteps.reduce((a,s)=>a+(s.min||0)*(s.reps||1),0);$('w-sum').textContent=t?`Total langkah: ${t} menit`:''}
+function addStep(k){curSteps.push({kind:k,reps:1,min:k==='work'?5:10,target:''});drawSteps()}
+function editW(id,day){
+  const x=id?window._pl.find(p=>p.id===id):{day,title:'',sport:'running',kind:'easy',duration_min:0,target_load:0,steps:[],notes:''};
+  curSteps=JSON.parse(JSON.stringify(x.steps||[]));
+  $('modal-in').innerHTML=`<h3 style="margin-top:0">${id?'Ubah':'Tambah'} workout</h3>
+   <div class="row"><div><label>Tanggal</label><input type="date" id="w-day" value="${x.day}"></div><div><label>Judul</label><input id="w-title" value="${esc(x.title)}"></div></div>
+   <div class="row"><div><label>Olahraga</label><select id="w-sport">${['running','trail_running','strength_training','cycling','hiit','walking'].map(s=>`<option value="${s}" ${x.sport===s?'selected':''}>${sp(s)}</option>`).join('')}</select></div>
+     <div><label>Jenis</label><select id="w-kind">${['easy','long','quality','strength','race','rest'].map(s=>`<option ${x.kind===s?'selected':''}>${s}</option>`).join('')}</select></div>
+     <div><label>Durasi (menit)</label><input type="number" id="w-dur" value="${x.duration_min||0}"></div>
+     <div><label>Target load</label><input type="number" id="w-load" value="${x.target_load||0}"></div></div>
+   <label>Workout builder <span id="w-sum" class="muted"></span></label><div id="w-steps"></div>
+   <div class="row" style="margin-top:6px"><button class="b" onclick="addStep('warmup')">+ Pemanasan</button><button class="b" onclick="addStep('work')">+ Kerja</button><button class="b" onclick="addStep('rest')">+ Pemulihan</button><button class="b" onclick="addStep('cooldown')">+ Pendinginan</button></div>
+   <label>Catatan</label><textarea id="w-notes" rows="2" style="width:100%">${esc(x.notes||'')}</textarea>
+   <div class="row" style="margin-top:12px"><button class="b pri" onclick="saveW(${id})">Simpan</button>${id?`<button class="b" onclick="window.open('/api/planned/${id}/export')">Ekspor teks</button><button class="b del" onclick="delW(${id})">Hapus</button>`:''}<button class="b" onclick="closeM()">Tutup</button></div>`;
+  $('modal').classList.add('on'); drawSteps();
+}
+const closeM=()=>$('modal').classList.remove('on');
+$('modal').addEventListener('click',e=>{if(e.target.id==='modal')closeM()});
+async function saveW(id){
+  const b={day:$('w-day').value,title:$('w-title').value||'Workout',sport:$('w-sport').value,kind:$('w-kind').value,duration_min:+$('w-dur').value||0,target_load:+$('w-load').value||0,steps:curSteps,notes:$('w-notes').value};
+  try{await api(id?'/api/planned/'+id:'/api/planned',{method:id?'PUT':'POST',json:b});closeM();loadCal()}catch(e){toast(e.message)}
+}
+async function delW(id){if(!confirm('Hapus workout ini?'))return;await api('/api/planned/'+id,{method:'DELETE'});closeM();loadCal()}
+
+/* ---------- Rencana ---------- */
+let lastPlan=null;
+async function genPlan(save){
+  const body={name:$('p-name').value,race_date:$('p-date').value,distance_km:+$('p-dist').value,elev_gain_m:+$('p-elev').value,days_per_week:+$('p-dpw').value,long_day:$('p-long').value,strength_days:+$('p-str').value,save};
+  if(!body.race_date)return toast('Isi tanggal lomba dulu');
+  try{
+    const r=await api('/api/plans/generate',{json:body}); lastPlan=r;
+    $('p-prev').style.display='block';
+    $('p-sum').textContent=`${r.weeks.length} minggu, ${r.sessions.length} sesi, CTL awal ${r.current_ctl}`;
+    const col={base:'#5aa9e6',build:'#ef8d4a',peak:'#e5635e',taper:'#5cc98a'};
+    chart('c-plan',{type:'bar',data:{labels:r.weeks.map(w=>w.week_start.slice(5)),datasets:[{label:'Target load mingguan',data:r.weeks.map(w=>w.target_load),backgroundColor:r.weeks.map(w=>col[w.phase])}]},options:baseOpts({plugins:{legend:{display:false},tooltip:{callbacks:{afterLabel:c=>'Fase: '+r.weeks[c.dataIndex].phase}}}})});
+    if(save){toast('Rencana disimpan ke Kalender');loadPlans();}
+  }catch(e){toast(e.message)}
+}
+async function loadPlans(){
+  const p=await api('/api/plans');
+  $('t-plans').innerHTML='<tr><th>Nama</th><th>Lomba</th><th>Jarak</th><th></th></tr>'+(p.map(x=>`<tr><td>${esc(x.name)}</td><td>${x.race_date}</td><td>${x.distance_km} km / +${x.elev_gain_m} m</td><td><button class="b del" onclick="delPlan(${x.id})">Hapus</button></td></tr>`).join('')||'<tr><td colspan="4" class="muted">Belum ada rencana tersimpan</td></tr>');
+}
+async function delPlan(id){if(!confirm('Hapus rencana beserta semua workout-nya?'))return;await api('/api/plans/'+id,{method:'DELETE'});loadPlans()}
+
+/* ---------- Rute ---------- */
+let map,layer;
+async function loadCourses(){
+  const c=await api('/api/courses');
+  $('t-course').innerHTML='<tr><th>Nama</th><th>Km</th><th>Naik</th><th></th></tr>'+(c.map(x=>`<tr><td><a href="#" style="color:var(--acc)" onclick="showCourse(${x.id});return false">${esc(x.name)}</a></td><td>${x.distance_km}</td><td>${x.gain_m} m</td><td><a href="/api/courses/${x.id}/gpx" style="color:var(--blue)">GPX</a> <button class="b del" onclick="delCourse(${x.id})">&times;</button></td></tr>`).join('')||'<tr><td colspan="4" class="muted">Belum ada rute</td></tr>');
+  if(!map){map=L.map('map').setView([-7.6,110.4],10);L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:18,attribution:'&copy; OpenStreetMap'}).addTo(map)}
+  setTimeout(()=>map.invalidateSize(),50);
+}
+async function showCourse(id){
+  const c=await api('/api/courses/'+id); $('course-title').textContent=`${c.name} - ${c.distance_km} km, +${c.gain_m} m / -${c.loss_m} m`;
+  if(layer)map.removeLayer(layer);
+  layer=L.polyline(c.points.map(p=>[p[0],p[1]]),{color:'#f2c744',weight:4}).addTo(map); map.fitBounds(layer.getBounds());
+  const hav=(a,b)=>{const R=6371,r=Math.PI/180,dp=(b[0]-a[0])*r,dl=(b[1]-a[1])*r,h=Math.sin(dp/2)**2+Math.cos(a[0]*r)*Math.cos(b[0]*r)*Math.sin(dl/2)**2;return 2*R*Math.asin(Math.sqrt(h))};
+  let d=0;const xs=[],ys=[];c.points.forEach((p,i)=>{if(i)d+=hav(c.points[i-1],p);xs.push(d.toFixed(1));ys.push(p[2])});
+  line('c-elev',xs,[{label:'Elevasi (m)',data:ys,borderColor:'#5cc98a',fill:true,backgroundColor:'#5cc98a22'}]);
+}
+async function upGpx(){const f=$('gpx-file').files[0];if(!f)return toast('Pilih file GPX');const fd=new FormData();fd.append('file',f);
+  try{const r=await api('/api/courses',{method:'POST',body:fd});toast(`Rute ditambahkan: ${r.distance_km} km, +${r.gain_m} m`);await loadCourses();showCourse(r.id)}catch(e){toast(e.message)}}
+async function delCourse(id){if(!confirm('Hapus rute ini?'))return;await api('/api/courses/'+id,{method:'DELETE'});loadCourses()}
+
+/* ---------- Pengaturan ---------- */
+const SET_LABELS={rest_hr:'HR istirahat (bpm)',lthr:'LTHR / HR ambang (bpm)',max_hr:'HR maks (bpm)',ctl_days:'Konstanta fitness CTL (hari)',atl_days:'Konstanta kelelahan ATL (hari)',elev_load_per_100m:'Bonus load per 100 m naik (lari/hiking)',default_load_per_hour:'Load per jam bila tanpa HR'};
+async function loadSet(){const s=await api('/api/settings');$('set-form').innerHTML=Object.keys(SET_LABELS).map(k=>`<label>${SET_LABELS[k]}</label><input type="number" step="any" data-k="${k}" value="${s[k]}">`).join('')}
+async function saveSet(){const b={};document.querySelectorAll('#set-form input').forEach(i=>b[i.dataset.k]=+i.value);
+  try{const r=await api('/api/settings',{method:'PUT',json:b});toast(`Tersimpan. ${r.activities_recomputed} aktivitas dihitung ulang.`)}catch(e){toast(e.message)}}
+async function syncGarmin(){toast('Sinkron berjalan, bisa beberapa menit...',20000);
+  try{const r=await api('/api/sync/garmin',{json:{days:+$('s-days').value||30}});toast(`Selesai: ${r.activities} aktivitas, ${r.days_saved} hari wellness.`+(r.errors.length?` ${r.errors.length} metrik gagal.`:''),9000)}catch(e){toast(e.message,10000)}}
+async function upFit(){const fs=$('fit-files').files;if(!fs.length)return toast('Pilih file .fit');const fd=new FormData();[...fs].forEach(f=>fd.append('files',f));
+  try{const r=await api('/api/import/fit?source='+$('fit-src').value,{method:'POST',body:fd});toast(`Ditambahkan ${r.added}, dilewati ${r.skipped}`+(r.errors.length?`, error: ${r.errors[0]}`:''),9000)}catch(e){toast(e.message)}}
+
+$('p-date').value=iso(new Date(Date.now()+120*864e5));
+show((location.hash||'#home').slice(1) in LOADERS?(location.hash||'#home').slice(1):'home');
+</script>
+</body>
+</html>
