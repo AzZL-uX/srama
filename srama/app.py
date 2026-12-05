@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 from datetime import date, datetime, timedelta
 
 from fastapi import FastAPI, File, HTTPException, UploadFile
@@ -10,11 +11,28 @@ from fastapi.responses import FileResponse, PlainTextResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from . import garmin_sync, importers, metrics, planner
+from . import auth, garmin_sync, importers, metrics, planner
 from .db import get_db, get_settings, save_settings
 
 HERE = os.path.dirname(__file__)
-app = FastAPI(title="SRAMA")
+app = FastAPI(title="SRAMA", docs_url=None, redoc_url=None, openapi_url=None)
+app.middleware("http")(auth.middleware)
+app.add_api_route("/login", auth.login_handler, methods=["GET", "POST"], include_in_schema=False)
+app.add_api_route("/logout", auth.logout_handler, methods=["GET", "POST"], include_in_schema=False)
+
+MAX_UPLOAD = 25 * 1024 * 1024  # 25 MB per file
+
+
+@app.get("/api/me")
+def api_me():
+    return {"auth": auth.auth_enabled()}
+
+
+async def read_limited(f: UploadFile) -> bytes:
+    data = await f.read(MAX_UPLOAD + 1)
+    if len(data) > MAX_UPLOAD:
+        raise HTTPException(413, f"{f.filename}: file terlalu besar (maks {MAX_UPLOAD // 1048576} MB)")
+    return data
 
 
 # ---------- helpers ----------
@@ -36,7 +54,10 @@ def api_settings():
 @app.put("/api/settings")
 def api_settings_put(body: dict):
     c = get_db()
-    s = save_settings(c, body)
+    try:
+        s = save_settings(c, body)
+    except (TypeError, ValueError):
+        raise HTTPException(400, "Nilai pengaturan harus berupa angka")
     n = metrics.recompute_loads(c, s)
     return {"settings": s, "activities_recomputed": n}
 
@@ -111,7 +132,7 @@ async def api_import_fit(source: str = "file", files: list[UploadFile] = File(..
     added, skipped, errs = 0, 0, []
     for f in files:
         try:
-            a = importers.parse_fit(await f.read())
+            a = importers.parse_fit(await read_limited(f))
             if not a:
                 skipped += 1
                 continue
@@ -260,7 +281,7 @@ def api_courses():
 
 @app.post("/api/courses")
 async def api_course_add(file: UploadFile = File(...)):
-    data = await file.read()
+    data = await read_limited(file)
     try:
         info = importers.parse_gpx(data, os.path.splitext(file.filename or "Rute")[0])
     except Exception as e:  # noqa: BLE001
@@ -290,8 +311,9 @@ def api_course_gpx(cid: int):
     r = c.execute("SELECT name,gpx FROM courses WHERE id=?", (cid,)).fetchone()
     if not r:
         raise HTTPException(404)
+    safe = re.sub(r"[^A-Za-z0-9._-]+", "_", r["name"] or "rute").strip("._") or "rute"
     return PlainTextResponse(r["gpx"], media_type="application/gpx+xml",
-                             headers={"Content-Disposition": f'attachment; filename="{r["name"]}.gpx"'})
+                             headers={"Content-Disposition": f'attachment; filename="{safe}.gpx"'})
 
 
 @app.delete("/api/courses/{cid}")
@@ -314,7 +336,11 @@ app.mount("/static", StaticFiles(directory=os.path.join(HERE, "static")), name="
 def main() -> None:
     import uvicorn
 
-    uvicorn.run(app, host=os.environ.get("SRAMA_HOST", "127.0.0.1"), port=int(os.environ.get("SRAMA_PORT", "8765")))
+    host = os.environ.get("SRAMA_HOST", "127.0.0.1")
+    if host not in ("127.0.0.1", "localhost", "::1") and not auth.auth_enabled():
+        raise SystemExit("SRAMA_HOST bukan localhost tetapi SRAMA_PASSWORD belum diatur. Atur sandi dulu:\n"
+                         "  PowerShell:  $env:SRAMA_PASSWORD='sandi-panjang-kamu'")
+    uvicorn.run(app, host=host, port=int(os.environ.get("SRAMA_PORT", "8765")))
 
 
 def garmin_login() -> None:

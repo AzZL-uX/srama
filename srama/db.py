@@ -2,6 +2,7 @@
 import json
 import os
 import sqlite3
+import threading
 
 _OLD_DB = os.path.expanduser("~/.trainlab/trainlab.db")  # lokasi lama (nama awal TrainLab)
 _NEW_DB = os.path.expanduser("~/.srama/srama.db")
@@ -61,11 +62,23 @@ CREATE TABLE IF NOT EXISTS courses (
 """
 
 
+_local = threading.local()
+_schema_done: set[str] = set()
+
+
 def get_db() -> sqlite3.Connection:
-    os.makedirs(os.path.dirname(DB_PATH), exist_ok=True)
-    c = sqlite3.connect(DB_PATH)
+    """Satu koneksi per thread (dipakai ulang), skema dibuat sekali per file DB."""
+    path = DB_PATH
+    c = getattr(_local, "conn", None)
+    if c is not None and getattr(_local, "path", None) == path:
+        return c
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    c = sqlite3.connect(path, timeout=10)
     c.row_factory = sqlite3.Row
-    c.executescript(SCHEMA)
+    if path not in _schema_done:
+        c.executescript(SCHEMA)
+        _schema_done.add(path)
+    _local.conn, _local.path = c, path
     return c
 
 

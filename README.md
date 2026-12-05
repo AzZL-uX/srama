@@ -48,5 +48,19 @@ Buka http://127.0.0.1:8765 di browser.
 - Peta memakai tile OpenStreetMap (butuh internet); Chart.js dan Leaflet sudah disertakan lokal.
 - Untuk akses dari HP di jaringan rumah: jalankan dengan `SRAMA_HOST=0.0.0.0` (tanpa login, jadi hanya di jaringan tepercaya).
 
+## Login dan keamanan
+- **Lokal (default):** tanpa sandi, hanya bisa diakses dari komputer itu sendiri (`127.0.0.1`).
+- **Untuk domain/internet:** wajib atur sandi sebelum dijalankan.
+  PowerShell: `$env:SRAMA_PASSWORD="sandi-panjang-kamu"` lalu `srama`.
+  Semua halaman dan `/api` lalu butuh login (cookie sesi 14 hari, `HttpOnly`, `SameSite=Strict`, `Secure` di HTTPS).
+- Tanpa sandi, aplikasi menolak permintaan yang datang lewat reverse proxy (503) dan menolak start bila `SRAMA_HOST` bukan localhost.
+- Salah sandi 5 kali dari satu alamat mengunci login 5 menit. Mengganti sandi mencabut semua sesi lama.
+- Di belakang proxy (mis. cPanel/Passenger/Nginx): set `SRAMA_TRUST_PROXY=1` agar pembatas percobaan memakai IP asli.
+- Upload dibatasi 25 MB per file, GPX diparse dengan `defusedxml`.
+- Pasang HTTPS (AutoSSL/Let's Encrypt) sebelum dipakai lewat internet, supaya sandi tidak terkirim polos.
+
+## Tes
+`pip install pytest httpx` lalu `pytest -q`.
+
 ## Catatan nama
 Aplikasi ini awalnya bernama TrainLab. Jika `~/.trainlab/trainlab.db` sudah ada dan `~/.srama/srama.db` belum, SRAMA otomatis memakai file lama itu supaya data tidak hilang.
