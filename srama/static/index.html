@@ -286,7 +286,7 @@ async function loadCal(){
   const y=cal.getFullYear(),m=cal.getMonth();
   $('cal-title').textContent=cal.toLocaleDateString('id-ID',{month:'long',year:'numeric'});
   const first=new Date(y,m,1), off=(first.getDay()+6)%7, start=new Date(y,m,1-off), end=new Date(start.getTime()+41*864e5);
-  const [pl,ac]=await Promise.all([api(`/api/planned?start=${iso(start)}&end=${iso(end)}`),api('/api/activities?days=500')]);
+  const [pl,ac]=await Promise.all([api(`/api/planned?start=${iso(start)}&end=${iso(end)}`),api(`/api/activities?start=${iso(start)}&end=${iso(end)}`)]);
   const P={},A={}; pl.forEach(x=>(P[x.day]??=[]).push(x)); ac.forEach(x=>(A[x.day]??=[]).push(x));
   window._pl=pl; let h=['Sen','Sel','Rab','Kam','Jum','Sab','Min'].map(d=>`<div class="h">${d}</div>`).join('');
   for(let i=0;i<42;i++){

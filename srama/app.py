@@ -64,8 +64,11 @@ def api_settings_put(body: dict):
 
 # ---------- data ----------
 @app.get("/api/activities")
-def api_activities(days: int = 60):
+def api_activities(days: int = 60, start: str | None = None, end: str | None = None):
     c = get_db()
+    if start and end:  # rentang tanggal eksplisit (kalender) — tidak dibatasi 'days'
+        return rows(c.execute(f"SELECT {ACT_COLS} FROM activities WHERE day>=? AND day<=? ORDER BY start_time DESC",
+                              (start[:10], end[:10])))
     return rows(c.execute(f"SELECT {ACT_COLS} FROM activities WHERE day>=? ORDER BY start_time DESC", (since(days),)))
 
 

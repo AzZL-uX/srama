@@ -77,3 +77,16 @@ def test_recompute_uses_histogram(conn):
     conn.commit()
     metrics.recompute_loads(conn, db.get_settings(conn))
     assert conn.execute("SELECT load FROM activities").fetchone()["load"] == pytest.approx(100, abs=0.2)
+
+
+def test_activities_date_range():
+    from fastapi.testclient import TestClient
+    from srama import app as appmod
+    client = TestClient(appmod.app, follow_redirects=False)
+    from srama.db import get_db
+    c = get_db()
+    c.execute("INSERT INTO activities(source,ext_id,start_time,day,sport,duration_s,avg_hr,load) "
+              "VALUES('garmin','old1','2020-04-10T07:00:00','2020-04-10','running',3600,150,50)")
+    c.commit()
+    r = client.get("/api/activities?start=2020-04-01&end=2020-04-30")
+    assert r.status_code == 200 and [a["day"] for a in r.json()] == ["2020-04-10"]
