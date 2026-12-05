@@ -16,6 +16,7 @@ DEFAULT_SETTINGS = {
     "atl_days": 7,          # fatigue time constant
     "elev_load_per_100m": 1.0,   # extra load per 100 m ascent (running/hiking)
     "default_load_per_hour": 40,  # used when an activity has no HR
+    "vo2max_manual": 0,     # 0 = estimasi otomatis; isi (mis. dari lomba/jam) untuk menimpa
 }
 
 SCHEMA = """
@@ -30,6 +31,7 @@ CREATE TABLE IF NOT EXISTS activities (
   distance_m REAL, duration_s REAL, elev_gain_m REAL,
   avg_hr REAL, max_hr REAL, calories REAL,
   load REAL,
+  hr_hist TEXT,                    -- JSON {bpm: detik} untuk distribusi zona
   UNIQUE(source, ext_id)
 );
 CREATE INDEX IF NOT EXISTS idx_act_day ON activities(day);
@@ -77,6 +79,10 @@ def get_db() -> sqlite3.Connection:
     c.row_factory = sqlite3.Row
     if path not in _schema_done:
         c.executescript(SCHEMA)
+        cols = {r["name"] for r in c.execute("PRAGMA table_info(activities)")}
+        if "hr_hist" not in cols:  # migrasi DB lama
+            c.execute("ALTER TABLE activities ADD COLUMN hr_hist TEXT")
+            c.commit()
         _schema_done.add(path)
     _local.conn, _local.path = c, path
     return c
@@ -90,6 +96,9 @@ def get_settings(c: sqlite3.Connection) -> dict:
         except Exception:  # noqa: BLE001
             pass
     return s
+
+
+ACT_COLS = "id,source,ext_id,start_time,day,sport,name,distance_m,duration_s,elev_gain_m,avg_hr,max_hr,calories,load"
 
 
 def save_settings(c: sqlite3.Connection, new: dict) -> dict:

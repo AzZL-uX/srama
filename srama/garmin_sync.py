@@ -67,7 +67,38 @@ def sync_activities(c, s: dict, days: int = 30) -> int:
         )
         n += 1
     c.commit()
+    _sync_hr_hist(c, g)
     return n
+
+
+def _zones_to_hist(zones) -> dict | None:
+    """Zona Garmin -> histogram kasar {bpm: detik}: tiap zona ditaruh di titik tengah rentangnya."""
+    if not isinstance(zones, list):
+        return None
+    zs = sorted((z for z in zones if z.get("zoneLowBoundary") is not None), key=lambda z: z.get("zoneNumber", 0))
+    hist: dict[str, float] = {}
+    for i, z in enumerate(zs):
+        sec = z.get("secsInZone") or 0
+        if sec <= 0:
+            continue
+        low = float(z["zoneLowBoundary"])
+        nxt = float(zs[i + 1]["zoneLowBoundary"]) if i + 1 < len(zs) else low + 10
+        key = str(round((low + nxt) / 2))
+        hist[key] = hist.get(key, 0) + float(sec)
+    return hist or None
+
+
+def _sync_hr_hist(c, g, limit: int = 30) -> None:
+    """Best-effort: ambil waktu-per-zona Garmin untuk aktivitas baru yang belum punya histogram HR."""
+    rows = c.execute("SELECT id, ext_id FROM activities WHERE source='garmin' AND hr_hist IS NULL AND avg_hr IS NOT NULL "
+                     "ORDER BY start_time DESC LIMIT ?", (limit,)).fetchall()
+    for r in rows:
+        try:
+            h = _zones_to_hist(g.get_activity_hr_in_timezones(r["ext_id"]))
+        except Exception:  # noqa: BLE001
+            continue  # coba lagi di sinkron berikutnya
+        c.execute("UPDATE activities SET hr_hist=? WHERE id=?", (json.dumps(h) if h else "{}", r["id"]))
+    c.commit()
 
 
 def sync_wellness(c, days: int = 14) -> dict:

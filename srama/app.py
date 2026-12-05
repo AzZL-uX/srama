@@ -11,8 +11,8 @@ from fastapi.responses import FileResponse, PlainTextResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from . import auth, garmin_sync, importers, metrics, planner
-from .db import get_db, get_settings, save_settings
+from . import auth, garmin_sync, importers, metrics, performance, planner
+from .db import ACT_COLS, get_db, get_settings, save_settings
 
 HERE = os.path.dirname(__file__)
 app = FastAPI(title="SRAMA", docs_url=None, redoc_url=None, openapi_url=None)
@@ -66,7 +66,7 @@ def api_settings_put(body: dict):
 @app.get("/api/activities")
 def api_activities(days: int = 60):
     c = get_db()
-    return rows(c.execute("SELECT * FROM activities WHERE day>=? ORDER BY start_time DESC", (since(days),)))
+    return rows(c.execute(f"SELECT {ACT_COLS} FROM activities WHERE day>=? ORDER BY start_time DESC", (since(days),)))
 
 
 @app.get("/api/wellness")
@@ -108,6 +108,38 @@ def api_summary():
     }
 
 
+# ---------- performa (kebugaran, zona, pemulihan) ----------
+@app.get("/api/performance")
+def api_performance():
+    c = get_db()
+    s = get_settings(c)
+    pm = metrics.pmc(c, s, 60)
+    return {
+        "fitness": performance.estimate_vdot(c, s),
+        "recovery": performance.recovery(c),
+        "load": performance.load_status(pm),
+    }
+
+
+class ResultReq(BaseModel):
+    distance_km: float
+    time_s: float
+
+
+@app.post("/api/performance/vdot")
+def api_vdot_from_result(req: ResultReq):
+    try:
+        return performance.vdot_from_result(req.distance_km, req.time_s)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+
+
+@app.get("/api/zones")
+def api_zones(weeks: int = 8):
+    c = get_db()
+    return performance.weekly_zones(c, get_settings(c), max(1, min(weeks, 26)))
+
+
 # ---------- sync & import ----------
 class SyncReq(BaseModel):
     days: int = 30
@@ -139,8 +171,8 @@ async def api_import_fit(source: str = "file", files: list[UploadFile] = File(..
             a.update(source=source, day=a["start_time"][:10])
             a["load"] = metrics.activity_load(a, s)
             cur = c.execute(
-                """INSERT OR IGNORE INTO activities(source,ext_id,start_time,day,sport,name,distance_m,duration_s,elev_gain_m,avg_hr,max_hr,calories,load)
-                   VALUES(:source,:ext_id,:start_time,:day,:sport,:name,:distance_m,:duration_s,:elev_gain_m,:avg_hr,:max_hr,:calories,:load)""", a)
+                """INSERT OR IGNORE INTO activities(source,ext_id,start_time,day,sport,name,distance_m,duration_s,elev_gain_m,avg_hr,max_hr,calories,load,hr_hist)
+                   VALUES(:source,:ext_id,:start_time,:day,:sport,:name,:distance_m,:duration_s,:elev_gain_m,:avg_hr,:max_hr,:calories,:load,:hr_hist)""", a)
             added += cur.rowcount
             skipped += 0 if cur.rowcount else 1
         except Exception as e:  # noqa: BLE001

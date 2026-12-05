@@ -81,6 +81,25 @@ canvas{max-height:300px}
   <div class="box"><h3>Ringkasan mingguan</h3><table id="t-week"></table></div>
 </section>
 
+<section class="view" id="v-perf">
+  <div class="grid cards" id="perf-cards"></div>
+  <div class="grid two">
+    <div class="box"><h3>Prediksi lomba (datar)</h3><table id="perf-pred"></table>
+      <p class="note" id="perf-note"></p>
+      <div class="row" style="align-items:flex-end;margin-top:8px">
+        <div><label>Hasil lomba (km)</label><input id="pv-km" type="number" step="any" value="10" style="width:90px"></div>
+        <div><label>Waktu (j:mm:ss)</label><input id="pv-t" value="0:50:00" style="width:100px"></div>
+        <button class="b" onclick="calcVdot()">Hitung dari lomba</button>
+      </div>
+      <p class="note">Estimasi kebugaran dihitung dari pace dan HR lari 6 minggu terakhir (akurasi kasar, sekitar &plusmn;10%). Untuk hasil lebih akurat, hitung dari hasil lomba/tes nyata lalu isi VO2max manual di Pengaturan. Prediksi untuk lari datar; trail dan ultra jauh lebih lambat.</p></div>
+    <div class="box"><h3>Pemulihan dan beban</h3><div id="perf-load"></div></div>
+  </div>
+  <div class="box"><h3>Distribusi zona HR per minggu (menit)</h3>
+    <div class="row"><div style="max-width:160px"><label>Rentang</label><select id="z-weeks" onchange="loadPerf()"><option value="4">4 minggu</option><option value="8" selected>8 minggu</option><option value="12">12 minggu</option></select></div></div>
+    <canvas id="c-zones"></canvas><div id="zone-sum" style="margin-top:10px"></div>
+    <p class="note" id="zone-note"></p></div>
+</section>
+
 <section class="view" id="v-cal">
   <div class="row" style="align-items:center">
     <button class="b" onclick="calMove(-1)">&larr;</button><b id="cal-title" style="min-width:150px;text-align:center"></b><button class="b" onclick="calMove(1)">&rarr;</button>
@@ -165,8 +184,8 @@ const gridC='#323741',tickC='#9aa1ad';
 function baseOpts(extra={}){return {responsive:true,interaction:{mode:'index',intersect:false},plugins:{legend:{labels:{color:tickC,boxWidth:10}}},scales:{x:{ticks:{color:tickC,maxTicksLimit:8},grid:{color:gridC}},y:{ticks:{color:tickC},grid:{color:gridC}}},...extra}}
 function line(id,labels,sets,opts){return chart(id,{type:'line',data:{labels,datasets:sets.map(s=>({tension:.25,pointRadius:0,borderWidth:2,spanGaps:true,...s}))},options:opts||baseOpts()})}
 
-const VIEWS=[['home','Ringkasan'],['health','Kesehatan'],['load','Beban'],['cal','Kalender'],['plan','Rencana'],['course','Rute'],['set','Pengaturan']];
-const LOADERS={home:loadHome,health:loadHealth,load:loadLoad,cal:loadCal,plan:loadPlans,course:loadCourses,set:loadSet};
+const VIEWS=[['home','Ringkasan'],['health','Kesehatan'],['load','Beban'],['perf','Performa'],['cal','Kalender'],['plan','Rencana'],['course','Rute'],['set','Pengaturan']];
+const LOADERS={home:loadHome,health:loadHealth,load:loadLoad,perf:loadPerf,cal:loadCal,plan:loadPlans,course:loadCourses,set:loadSet};
 $('nav').innerHTML=VIEWS.map(([k,n])=>`<button data-v="${k}" onclick="show('${k}')">${n}</button>`).join('');
 function show(k){
   VIEWS.forEach(([v])=>{$('v-'+v).classList.toggle('on',v===k)});
@@ -223,6 +242,41 @@ async function loadLoad(){
     {type:'line',label:'Form (TSB)',data:p.map(r=>r.tsb),borderColor:'#f2c744',pointRadius:0,borderWidth:2,tension:.25}]},
     options:baseOpts({scales:{x:{ticks:{color:tickC,maxTicksLimit:10},grid:{color:gridC}},y:{ticks:{color:tickC},grid:{color:gridC}},y2:{position:'right',ticks:{color:tickC},grid:{display:false}}}})});
   $('t-week').innerHTML='<tr><th>Minggu</th><th>Sesi</th><th>Km</th><th>Jam</th><th>Elevasi (m)</th><th>Load</th></tr>'+w.slice().reverse().map(r=>`<tr><td>${r.week_start}</td><td>${r.sessions}</td><td>${r.km}</td><td>${r.hours}</td><td>${r.elev_m}</td><td>${r.load}</td></tr>`).join('');
+}
+
+/* ---------- Performa ---------- */
+const fmtT=sec=>{sec=Math.round(sec);const h=Math.floor(sec/3600),m=Math.floor(sec%3600/60),x=sec%60;return (h?h+':'+pad(m):m)+':'+pad(x)};
+const fmtP=sec=>Math.floor(sec/60)+':'+pad(Math.round(sec%60))+' /km';
+const ZC=['#7fb8e6','#6fcf97','#f2c744','#f2994a','#e5635e'];
+function showPred(f){
+  $('perf-pred').innerHTML='<tr><th>Jarak</th><th>Waktu</th><th>Pace</th></tr>'+(f.predictions||[]).map(p=>`<tr><td>${esc(p.label)}</td><td><b>${fmtT(p.time_s)}</b></td><td class="muted">${fmtP(p.pace_s_per_km)}</td></tr>`).join('');
+  $('perf-note').textContent=f.vdot==null?(f.note||''):`VO2max/VDOT ${f.vdot} (${f.source==='manual'?'manual':f.source==='lomba'?'dari hasil lomba':'estimasi dari '+f.n_runs+' lari'})`;
+}
+async function calcVdot(){
+  const parts=$('pv-t').value.trim().split(':').map(Number); if(parts.some(isNaN)||parts.length<2||parts.length>3){toast('Format waktu j:mm:ss atau mm:ss');return}
+  const sec=parts.length===3?parts[0]*3600+parts[1]*60+parts[2]:parts[0]*60+parts[1];
+  try{const r=await api('/api/performance/vdot',{json:{distance_km:+$('pv-km').value,time_s:sec}});showPred(r);$('perf-cards').children[0].querySelector('.v').textContent=r.vdot}catch(e){toast(e.message)}
+}
+async function loadPerf(){
+  const [p,z]=await Promise.all([api('/api/performance'),api('/api/zones?weeks='+$('z-weeks').value)]);
+  const f=p.fitness,r=p.recovery,l=p.load||{};
+  $('perf-cards').innerHTML=card('VO2max / VDOT',f.vdot==null?'-':f.vdot,f.source==='manual'?'manual':'estimasi lari')+
+    card('Pemulihan',r.hours_left?r.hours_left+' j':'Siap',r.ready_at?'sampai '+r.ready_at:'tidak ada sisa pemulihan')+
+    card('Rasio beban',l.ratio==null?'-':l.ratio,'ATL / CTL')+
+    card('Ramp CTL',l.ramp_per_week==null?'-':(l.ramp_per_week>0?'+':'')+l.ramp_per_week,'per minggu');
+  showPred(f);
+  $('perf-load').innerHTML=`<table>
+    <tr><td class="muted">Sesi terakhir</td><td>${r.last_session?esc(r.last_session.name||'-')+' ('+r.last_session.start.slice(5,16)+', load '+r.last_session.load+')':'-'}</td></tr>
+    <tr><td class="muted">Rasio beban</td><td>${esc(l.ratio_label||'-')}</td></tr>
+    <tr><td class="muted">Laju kenaikan</td><td>${esc(l.ramp_label||'-')}</td></tr>
+    <tr><td class="muted">Form (TSB)</td><td>${l.tsb==null?'-':l.tsb}</td></tr></table>
+    <p class="note">Waktu pemulihan adalah estimasi dari antrean beban sesi (bukan sensor tubuh). Jika HRV atau tidur sedang buruk, ikuti itu. Rasio dan ramp mengikuti pedoman umum, bukan angka resmi COROS.</p>`;
+  chart('c-zones',{type:'bar',data:{labels:z.weeks.map(w=>w.week_start.slice(5)),datasets:z.names.map((n,i)=>({label:n,data:z.weeks.map(w=>w.minutes[i]),backgroundColor:ZC[i]}))},
+    options:baseOpts({scales:{x:{stacked:true,ticks:{color:tickC},grid:{color:gridC}},y:{stacked:true,ticks:{color:tickC},grid:{color:gridC}}}})});
+  const b=z.bounds;
+  $('zone-sum').innerHTML=z.names.map((n,i)=>`<span class="tag" style="margin-right:6px;border-left:3px solid ${ZC[i]}">${esc(n)}: ${z.total_pct[i]}%</span>`).join('')+
+    `<div class="note">Batas berdasarkan LTHR: Z1 &lt;${b[0]}, Z2 ${b[0]}-${b[1]-1}, Z3 ${b[1]}-${b[2]-1}, Z4 ${b[2]}-${b[3]-1}, Z5 &ge;${b[3]} bpm. Mudah (Z1-Z2) ${z.low_pct}%, Z3 ${z.mid_pct}%, keras (Z4-Z5) ${z.high_pct}%.</div>`;
+  $('zone-note').textContent=z.hint+(z.estimated_share_pct?` ${z.estimated_share_pct}% waktu dihitung dari HR rata-rata aktivitas (tanpa data detak per detik), jadi kurang tepat.`:'');
 }
 
 /* ---------- Kalender + workout builder ---------- */
@@ -317,7 +371,7 @@ async function upGpx(){const f=$('gpx-file').files[0];if(!f)return toast('Pilih 
 async function delCourse(id){if(!confirm('Hapus rute ini?'))return;await api('/api/courses/'+id,{method:'DELETE'});loadCourses()}
 
 /* ---------- Pengaturan ---------- */
-const SET_LABELS={rest_hr:'HR istirahat (bpm)',lthr:'LTHR / HR ambang (bpm)',max_hr:'HR maks (bpm)',ctl_days:'Konstanta fitness CTL (hari)',atl_days:'Konstanta kelelahan ATL (hari)',elev_load_per_100m:'Bonus load per 100 m naik (lari/hiking)',default_load_per_hour:'Load per jam bila tanpa HR'};
+const SET_LABELS={rest_hr:'HR istirahat (bpm)',lthr:'LTHR / HR ambang (bpm)',max_hr:'HR maks (bpm)',ctl_days:'Konstanta fitness CTL (hari)',atl_days:'Konstanta kelelahan ATL (hari)',elev_load_per_100m:'Bonus load per 100 m naik (lari/hiking)',default_load_per_hour:'Load per jam bila tanpa HR',vo2max_manual:'VO2max/VDOT manual (0 = otomatis)'};
 async function loadSet(){const s=await api('/api/settings');$('set-form').innerHTML=Object.keys(SET_LABELS).map(k=>`<label>${SET_LABELS[k]}</label><input type="number" step="any" data-k="${k}" value="${s[k]}">`).join('')}
 async function saveSet(){const b={};document.querySelectorAll('#set-form input').forEach(i=>b[i.dataset.k]=+i.value);
   try{const r=await api('/api/settings',{method:'PUT',json:b});toast(`Tersimpan. ${r.activities_recomputed} aktivitas dihitung ulang.`)}catch(e){toast(e.message)}}

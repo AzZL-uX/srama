@@ -48,6 +48,14 @@ Buka http://127.0.0.1:8765 di browser.
 - Peta memakai tile OpenStreetMap (butuh internet); Chart.js dan Leaflet sudah disertakan lokal.
 - Untuk akses dari HP di jaringan rumah: jalankan dengan `SRAMA_HOST=0.0.0.0` (tanpa login, jadi hanya di jaringan tepercaya).
 
+## Fitur performa (tab Performa)
+Terinspirasi COROS EvoLab, tetapi dihitung dari data apa pun (Garmin, impor FIT dari COROS/jam lain). Semuanya **estimasi**.
+- **VO2max/VDOT dan prediksi lomba** (5K, 10K, half, maraton): dari pace dan HR lari 20-100 menit dalam 6 minggu terakhir (rumus Daniels-Gilbert). Akurasi kasar, sekitar ±10%. Bisa dikalibrasi dari hasil lomba nyata (kotak "Hitung dari lomba") atau diisi manual di Pengaturan. Prediksi berlaku untuk lari datar; trail dan ultra jauh lebih lambat.
+- **Distribusi zona HR**: menit per zona per minggu, berdasarkan LTHR. File FIT memberi histogram HR per detik (akurat). Dari Garmin, SRAMA mengambil waktu-per-zona Garmin (kasar). Aktivitas tanpa keduanya dihitung dari HR rata-rata (ditandai di layar).
+- **Waktu pemulihan**: antrean beban sesi (0,4 jam per poin load, maks 72 jam per sesi). Bukan sensor tubuh; utamakan HRV/tidur bila bertentangan.
+- **Rasio beban (ATL/CTL) dan ramp CTL per minggu**: label berdasarkan pedoman umum, bukan angka resmi COROS.
+- Belum ada: Stamina dan Training Effect per sesi (butuh data per detik dan model fisiologi), prediksi memakai pace ber-grade.
+
 ## Login dan keamanan
 - **Lokal (default):** tanpa sandi, hanya bisa diakses dari komputer itu sendiri (`127.0.0.1`).
 - **Untuk domain/internet:** wajib atur sandi sebelum dijalankan.

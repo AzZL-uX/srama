@@ -14,9 +14,21 @@ def parse_fit(data: bytes) -> dict | None:
 
     ff = FitFile(io.BytesIO(data))
     sess = None
-    for m in ff.get_messages("session"):
-        sess = {f.name: f.value for f in m}
-        break
+    hist: dict[int, float] = {}
+    prev_ts = None
+    for m in ff.get_messages():
+        if m.name == "session" and sess is None:
+            sess = {f.name: f.value for f in m}
+        elif m.name == "record":
+            ts, hr = m.get_value("timestamp"), m.get_value("heart_rate")
+            if ts is not None and hr:
+                if prev_ts is not None:
+                    dt = (ts - prev_ts).total_seconds()
+                    if 0 < dt <= 10:  # lewati jeda/pause panjang
+                        hist[int(hr)] = hist.get(int(hr), 0.0) + dt
+                prev_ts = ts
+            else:
+                prev_ts = ts if ts is not None else prev_ts
     if not sess or not sess.get("start_time"):
         return None
     st: datetime = sess["start_time"]
@@ -37,6 +49,7 @@ def parse_fit(data: bytes) -> dict | None:
         "max_hr": sess.get("max_heart_rate"),
         "calories": sess.get("total_calories"),
         "ext_id": f"{st:%Y%m%dT%H%M%S}-{int(sess.get('total_timer_time') or 0)}",
+        "hr_hist": json.dumps({str(k): round(v) for k, v in hist.items()}) if hist else None,
     }
 
 

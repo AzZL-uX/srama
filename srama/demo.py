@@ -18,7 +18,7 @@ def main() -> None:
         wd = d.weekday()
         sessions = []
         if wd in (1, 3):
-            sessions.append(("running", random.uniform(5, 9), random.uniform(0.7, 1.0), 40, 138))
+            sessions.append(("running", random.uniform(6, 10), random.uniform(0.7, 1.0), 40, 152))
         if wd == 5:
             sessions.append(("trail_running", random.uniform(12, 24), random.uniform(1.6, 3.0), 700 + random.uniform(0, 500), 148))
         if wd in (0, 4):
@@ -28,8 +28,13 @@ def main() -> None:
                  "name": sport, "distance_m": km * 1000, "duration_s": hrs * 3600, "elev_gain_m": elev,
                  "avg_hr": hr + random.uniform(-6, 6), "max_hr": hr + 25, "calories": hrs * 600}
             a["load"] = metrics.activity_load(a, s)
-            c.execute("INSERT OR IGNORE INTO activities(source,ext_id,start_time,day,sport,name,distance_m,duration_s,elev_gain_m,avg_hr,max_hr,calories,load) "
-                      "VALUES(:source,:ext_id,:start_time,:day,:sport,:name,:distance_m,:duration_s,:elev_gain_m,:avg_hr,:max_hr,:calories,:load)", a)
+            hist: dict[str, float] = {}
+            for _ in range(60):  # sebaran HR di sekitar rata-rata (data palsu untuk demo zona)
+                b = str(int(random.gauss(a["avg_hr"], 9)))
+                hist[b] = hist.get(b, 0) + a["duration_s"] / 60
+            a["hr_hist"] = json.dumps({k: round(v) for k, v in hist.items()})
+            c.execute("INSERT OR IGNORE INTO activities(source,ext_id,start_time,day,sport,name,distance_m,duration_s,elev_gain_m,avg_hr,max_hr,calories,load,hr_hist) "
+                      "VALUES(:source,:ext_id,:start_time,:day,:sport,:name,:distance_m,:duration_s,:elev_gain_m,:avg_hr,:max_hr,:calories,:load,:hr_hist)", a)
         if i <= 60:
             c.execute("INSERT OR REPLACE INTO wellness(day,sleep_s,sleep_score,hrv,hrv_status,rhr,bb_high,bb_low,readiness,stress,steps,source) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
                       (d.isoformat(), random.uniform(5.5, 8) * 3600, random.randint(60, 90), 55 + 10 * math.sin(i / 6) + random.uniform(-4, 4),
