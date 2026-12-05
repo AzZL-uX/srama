@@ -9,6 +9,7 @@ dependencies = ["fastapi>=0.110", "uvicorn>=0.29", "python-multipart", "fitparse
 srama = "srama.app:main"
 srama-garmin-login = "srama.app:garmin_login"
 srama-demo = "srama.demo:main"
+srama-sync = "srama.sync_job:main"
 
 [project.optional-dependencies]
 server = ["a2wsgi"]

@@ -68,3 +68,13 @@ Catatan: database laptop dan server terpisah, jadi pilih salah satu sebagai data
 ## Alternatif: VPS
 Di VPS (mis. yang kamu punya): `pip install -e .`, set `SRAMA_PASSWORD`, `SRAMA_HOST=127.0.0.1`, jalankan `srama` di
 belakang Nginx/Caddy dengan HTTPS, dan set `SRAMA_TRUST_PROXY=1` agar pembatas percobaan login memakai IP asli.
+
+## Sinkron Garmin otomatis dan riwayat penuh
+
+Garmin tidak punya push/realtime untuk aplikasi pribadi, jadi sinkron dilakukan berkala (polling).
+
+- Riwayat penuh (sekali, di Terminal cPanel dalam virtualenv): `python -m srama.sync_job --all --since 2018-01-01`
+  (bertahap per 90 hari; aman diulang bila terputus).
+- Otomatis: cPanel -> Cron Jobs, tiap 30 menit:
+  `*/30 * * * * /home/USER/virtualenv/srama-app/3.13/bin/python -m srama.sync_job >> /home/USER/srama-sync.log 2>&1`
+  dengan `cd /home/USER/srama-app &&` di depan perintah. Mode inkremental hanya mengambil sejak aktivitas terakhir.

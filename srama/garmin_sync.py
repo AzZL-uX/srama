@@ -40,10 +40,11 @@ def _first(v, *path):
     return v
 
 
-def sync_activities(c, s: dict, days: int = 30) -> int:
-    g = _client()
-    start = (date.today() - timedelta(days=days)).isoformat()
-    acts = g.get_activities_by_date(start, date.today().isoformat())
+def sync_activities(c, s: dict, days: int = 30, start: str | None = None, end: str | None = None,
+                    hist_limit: int = 30, g=None) -> int:
+    g = g or _client()
+    start = start or (date.today() - timedelta(days=days)).isoformat()
+    acts = g.get_activities_by_date(start, end or date.today().isoformat())
     n = 0
     for a in acts:
         row = {
@@ -67,7 +68,7 @@ def sync_activities(c, s: dict, days: int = 30) -> int:
         )
         n += 1
     c.commit()
-    _sync_hr_hist(c, g, s)
+    _sync_hr_hist(c, g, s, hist_limit)
     return n
 
 
