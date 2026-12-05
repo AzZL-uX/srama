@@ -1,0 +1,8 @@
+# Dipakai untuk deploy di cPanel (pip install -r requirements.txt)
+fastapi>=0.110
+python-multipart
+fitparse
+garminconnect>=0.3.2
+curl_cffi
+defusedxml
+a2wsgi

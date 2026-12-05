@@ -10,6 +10,9 @@ srama = "srama.app:main"
 srama-garmin-login = "srama.app:garmin_login"
 srama-demo = "srama.demo:main"
 
+[project.optional-dependencies]
+server = ["a2wsgi"]
+
 [build-system]
 requires = ["setuptools>=68"]
 build-backend = "setuptools.build_meta"
