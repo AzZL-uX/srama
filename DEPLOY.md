@@ -83,3 +83,7 @@ Garmin tidak punya push/realtime untuk aplikasi pribadi, jadi sinkron dilakukan 
 - Login Garmin: jalankan `python garmin_login.py` di komputer sendiri, unggah isi `~/.garminconnect` ke `/home/USER/.garminconnect/`.
 - Riwayat penuh: buat satu cron sementara dengan perintah `cd /home/USER/srama-app && /home/USER/virtualenv/srama-app/3.13/bin/python run_sync.py --all --since 2018-01-01 >> /home/USER/srama-sync.log 2>&1`, lalu hapus setelah log selesai.
 - Rutin: cron tiap 30 menit dengan `python run_sync.py` (tanpa argumen).
+
+### Riwayat tidur/HRV/RHR/readiness dari awal
+Tambahkan ke cron sinkron rutin: `run_sync.py --wellness-since 2019-12-01 --wellness-max 300`.
+Tiap jalan memproses maksimal 300 hari ke belakang dan melanjutkan dari penanda terakhir; setelah mencapai tanggal itu, ia tidak melakukan apa-apa lagi.

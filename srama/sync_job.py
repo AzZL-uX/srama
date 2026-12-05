@@ -27,6 +27,8 @@ def main(argv=None) -> int:
     ap.add_argument("--since", default="2015-01-01", help="tanggal awal untuk --all (YYYY-MM-DD)")
     ap.add_argument("--chunk", type=int, default=90, help="hari per permintaan untuk --all")
     ap.add_argument("--wellness-days", type=int, default=3, help="hari ke belakang untuk tidur/HRV/dll (maks 30)")
+    ap.add_argument("--wellness-since", help="isi tidur/HRV/RHR/readiness mundur sampai tanggal ini (bertahap, bisa dilanjutkan)")
+    ap.add_argument("--wellness-max", type=int, default=150, help="maks hari wellness lama yang diproses per jalan")
     ap.add_argument("--hist-limit", type=int, default=30, help="maks aktivitas yang diambil zona HR-nya per tahap")
     a = ap.parse_args(argv)
 
@@ -51,8 +53,10 @@ def main(argv=None) -> int:
         total = garmin_sync.sync_activities(c, s, days=days, hist_limit=a.hist_limit, g=g)
         print(f"inkremental {days} hari: {total} aktivitas")
     if a.wellness_days > 0:
-        w = garmin_sync.sync_wellness(c, min(a.wellness_days, 30))
+        w = garmin_sync.sync_wellness(c, min(a.wellness_days, 30), g=g)
         print("wellness:", w)
+    if a.wellness_since:
+        print("wellness backfill:", garmin_sync.backfill_wellness(c, a.wellness_since, a.wellness_max, g=g))
     print("hitung ulang load:", recompute_loads(c, s))
     return 0
 

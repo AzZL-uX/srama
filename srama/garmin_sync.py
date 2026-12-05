@@ -104,64 +104,105 @@ def _sync_hr_hist(c, g, s: dict, limit: int = 30) -> None:
     c.commit()
 
 
-def sync_wellness(c, days: int = 14) -> dict:
-    """Best-effort: each metric is fetched separately so one failure does not lose the rest."""
-    g = _client()
+WELLNESS_COLS = ["sleep_s", "sleep_score", "hrv", "hrv_status", "rhr", "bb_high", "bb_low", "readiness", "stress", "steps"]
+
+
+def _wellness_day(g, d: str, errors: list[str]) -> dict:
+    """Ambil semua metrik harian untuk satu tanggal; tiap metrik terpisah agar satu gagal tidak menghilangkan yang lain."""
+    r: dict = {"day": d, "source": "garmin"}
+
+    def tryit(label, fn):
+        try:
+            fn()
+        except Exception as e:  # noqa: BLE001
+            errors.append(f"{d} {label}: {type(e).__name__}")
+
+    def sl():
+        x = g.get_sleep_data(d)
+        dto = (x or {}).get("dailySleepDTO") or {}
+        r["sleep_s"] = dto.get("sleepTimeSeconds")
+        r["sleep_score"] = _first(dto, "sleepScores", "overall", "value")
+
+    def hv():
+        x = g.get_hrv_data(d) or {}
+        r["hrv"] = _first(x, "hrvSummary", "lastNightAvg")
+        r["hrv_status"] = _first(x, "hrvSummary", "status")
+
+    def rh():
+        x = g.get_rhr_day(d) or {}
+        r["rhr"] = _first(x, "allMetrics", "metricsMap", "WELLNESS_RESTING_HEART_RATE", "value")
+
+    def bb():
+        x = g.get_body_battery(d, d) or []
+        vals = [p[1] for p in (_first(x, "bodyBatteryValuesArray") or []) if len(p) > 1 and p[1] is not None]
+        if vals:
+            r["bb_high"], r["bb_low"] = max(vals), min(vals)
+
+    def tr():
+        x = g.get_training_readiness(d) or []
+        r["readiness"] = _first(x, "score")
+
+    def st():
+        x = g.get_stress_data(d) or {}
+        r["stress"] = x.get("avgStressLevel")
+
+    def sp():
+        x = g.get_user_summary(d) or {}
+        r["steps"] = x.get("totalSteps")
+
+    for label, fn in (("sleep", sl), ("hrv", hv), ("rhr", rh), ("bb", bb), ("readiness", tr), ("stress", st), ("steps", sp)):
+        tryit(label, fn)
+        time.sleep(0.15)
+    return r
+
+
+def _save_wellness(c, r: dict) -> bool:
+    if not any(r.get(k) is not None for k in WELLNESS_COLS):
+        return False
+    for k in WELLNESS_COLS:
+        r.setdefault(k, None)
+    c.execute(
+        f"INSERT OR REPLACE INTO wellness(day,source,{','.join(WELLNESS_COLS)}) "
+        f"VALUES(:day,:source,{','.join(':' + k for k in WELLNESS_COLS)})", r)
+    return True
+
+
+def sync_wellness(c, days: int = 14, g=None) -> dict:
+    g = g or _client()
     ok = 0
     errors: list[str] = []
     for i in range(days):
         d = (date.today() - timedelta(days=i)).isoformat()
-        r: dict = {"day": d, "source": "garmin"}
-
-        def tryit(label, fn):
-            try:
-                fn()
-            except Exception as e:  # noqa: BLE001
-                errors.append(f"{d} {label}: {type(e).__name__}")
-
-        def sl():
-            x = g.get_sleep_data(d)
-            dto = (x or {}).get("dailySleepDTO") or {}
-            r["sleep_s"] = dto.get("sleepTimeSeconds")
-            r["sleep_score"] = _first(dto, "sleepScores", "overall", "value")
-
-        def hv():
-            x = g.get_hrv_data(d) or {}
-            r["hrv"] = _first(x, "hrvSummary", "lastNightAvg")
-            r["hrv_status"] = _first(x, "hrvSummary", "status")
-
-        def rh():
-            x = g.get_rhr_day(d) or {}
-            r["rhr"] = _first(x, "allMetrics", "metricsMap", "WELLNESS_RESTING_HEART_RATE", "value")
-
-        def bb():
-            x = g.get_body_battery(d, d) or []
-            vals = [p[1] for p in (_first(x, "bodyBatteryValuesArray") or []) if len(p) > 1 and p[1] is not None]
-            if vals:
-                r["bb_high"], r["bb_low"] = max(vals), min(vals)
-
-        def tr():
-            x = g.get_training_readiness(d) or []
-            r["readiness"] = _first(x, "score")
-
-        def st():
-            x = g.get_stress_data(d) or {}
-            r["stress"] = x.get("avgStressLevel")
-
-        def sp():
-            x = g.get_user_summary(d) or {}
-            r["steps"] = x.get("totalSteps")
-
-        for label, fn in (("sleep", sl), ("hrv", hv), ("rhr", rh), ("bb", bb), ("readiness", tr), ("stress", st), ("steps", sp)):
-            tryit(label, fn)
-            time.sleep(0.15)
-        cols = ["sleep_s", "sleep_score", "hrv", "hrv_status", "rhr", "bb_high", "bb_low", "readiness", "stress", "steps"]
-        if any(r.get(k) is not None for k in cols):
-            for k in cols:
-                r.setdefault(k, None)
-            c.execute(
-                f"INSERT OR REPLACE INTO wellness(day,source,{','.join(cols)}) VALUES(:day,:source,{','.join(':' + k for k in cols)})", r
-            )
-            ok += 1
+        ok += _save_wellness(c, _wellness_day(g, d, errors))
     c.commit()
     return {"days_saved": ok, "errors": errors[:20]}
+
+
+def backfill_wellness(c, since: str, max_days: int = 150, g=None) -> dict:
+    """Isi tidur/HRV/RHR/dll mundur dari sekarang sampai `since`, bertahap dan bisa dilanjutkan.
+    Penanda kemajuan disimpan di tabel kv ('wellness_done_to' = hari paling lama yang sudah diproses)."""
+    g = g or _client()
+    c.execute("CREATE TABLE IF NOT EXISTS kv(k TEXT PRIMARY KEY, v TEXT)")
+    r = c.execute("SELECT v FROM kv WHERE k='wellness_done_to'").fetchone()
+    cur = date.fromisoformat(r["v"]) if r else date.today() - timedelta(days=30)
+    floor = date.fromisoformat(since)
+    errors: list[str] = []
+    saved = done = bad_streak = 0
+    while cur > floor and done < max_days:
+        d = cur - timedelta(days=1)
+        errs: list[str] = []
+        row = _wellness_day(g, d.isoformat(), errs)
+        if len(errs) >= 6 and not any(row.get(k) is not None for k in WELLNESS_COLS):
+            bad_streak += 1  # kemungkinan dibatasi (429) atau token bermasalah — hentikan, lanjut di giliran berikutnya
+            if bad_streak >= 5:
+                errors.append("berhenti: terlalu banyak kegagalan beruntun, akan dilanjutkan otomatis")
+                break
+            continue
+        bad_streak = 0
+        errors.extend(errs[:2])
+        saved += _save_wellness(c, row)
+        cur = d
+        done += 1
+        c.execute("INSERT OR REPLACE INTO kv(k,v) VALUES('wellness_done_to',?)", (cur.isoformat(),))
+        c.commit()
+    return {"days_processed": done, "days_saved": saved, "reached": cur.isoformat(), "target": since, "errors": errors[:10]}
