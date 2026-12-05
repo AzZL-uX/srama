@@ -171,3 +171,47 @@ def test_sync_profile_applies_garmin_values(tmp_path, monkeypatch):
     r = G.sync_profile(c, F())
     assert r["applied"]["lthr"] == 177 and r["applied"]["max_hr"] == 191
     assert db.get_settings(c)["lthr"] == 177 and r["profile"]["vo2max"] == 47.3
+
+
+def test_history_records_and_yearly(tmp_path, monkeypatch):
+    monkeypatch.setattr(db, "DB_PATH", str(tmp_path / "h.db"))
+    from srama import history
+    c = db.get_db()
+    ins = "INSERT INTO activities(source,ext_id,start_time,day,sport,name,distance_m,duration_s,elev_gain_m,avg_hr,load) VALUES('garmin',?,?,?,?,?,?,?,?,?,?)"
+    c.execute(ins, ("1", "2024-03-01 06:00:00", "2024-03-01", "running", "10K", 10010, 3000, 50, 150, 60))
+    c.execute(ins, ("2", "2024-05-01 06:00:00", "2024-05-01", "trail_running", "Trail", 30000, 14000, 1800, 140, 150))
+    c.execute(ins, ("3", "2025-01-01 06:00:00", "2025-01-01", "road_biking", "Ride", 120000, 18000, 900, 130, 200))
+    c.commit()
+    r = history.records(c)
+    k = {x["key"]: x for x in r["records"]}
+    assert k["longest_run"]["activity"]["name"] == "Trail" and k["longest_ride"]["value"] == 120000
+    assert k["climb_any"]["value"] == 1800
+    e = {x["key"]: x for x in r["efforts"]}
+    assert e["10k"]["full_activity"]["time_s"] == 3000 and e["5k"]["full_activity"] is None
+    y = {x["period"]: x for x in history.yearly(c)["years"]}
+    assert y["2024"]["sessions"] == 2 and y["2025"]["ride_km"] == 120.0
+    assert history.status(c)["activities"]["n"] == 3
+    history.analysis(c, db.get_settings(c))
+
+
+def test_fetch_activity_detail_parses_garmin_shapes(tmp_path, monkeypatch):
+    monkeypatch.setattr(db, "DB_PATH", str(tmp_path / "d.db"))
+    from srama import garmin_sync as G
+
+    class F:
+        def get_activity(self, i):
+            return {"activityName": "Run", "activityTypeDTO": {"typeKey": "running"},
+                    "summaryDTO": {"distance": 5000, "averageHR": 150, "elevationGain": 40}}
+        def get_activity_splits(self, i):
+            return {"lapDTOs": [{"distance": 1000, "duration": 300, "averageHR": 150, "elevationGain": 5}]}
+        def get_activity_details(self, i, maxchart=0, maxpoly=0):
+            return {"metricDescriptors": [{"metricsIndex": 0, "key": "sumDistance"}, {"metricsIndex": 1, "key": "directHeartRate"},
+                                          {"metricsIndex": 2, "key": "directSpeed"}, {"metricsIndex": 3, "key": "directElevation"}],
+                    "activityDetailMetrics": [{"metrics": [d, 140 + d / 100, 3.3, 100 + d / 50]} for d in range(0, 5000, 50)],
+                    "geoPolylineDTO": {"polyline": [{"lat": -7.6 + i / 1e4, "lon": 110.4} for i in range(50)]}}
+
+    c = db.get_db()
+    d = G.fetch_activity_detail(c, "123", F())
+    assert d["summary"]["distance"] == 5000 and d["splits"][0]["pace"] == 300
+    assert len(d["series"]["km"]) == 100 and d["series"]["pace"][0] == 303 and len(d["track"]) == 50
+    assert G.fetch_activity_detail(c, "123", None) == d  # dari cache, tanpa klien Garmin

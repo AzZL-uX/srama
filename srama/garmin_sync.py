@@ -276,7 +276,19 @@ def sync_profile(c, g=None) -> dict:
         x = g.get_max_metrics_latest() if hasattr(g, "get_max_metrics_latest") else g.get_max_metrics(date.today().isoformat())
         prof["vo2max"] = _find((x or {}), "vo2MaxPreciseValue", "vo2MaxValue")
 
+    def prs():
+        x = g.get_personal_record()
+        items = x if isinstance(x, list) else (x or {}).get("personalRecords") or []
+        out = {}
+        for it in items:
+            tid = it.get("typeId")
+            if tid in (1, 2, 3, 4, 5, 6, 7, 8, 9) and _num(it.get("value")):
+                out[str(tid)] = {"value": _num(it["value"]), "activity_id": it.get("activityId"), "name": it.get("activityName"),
+                                 "date": (it.get("actStartDateTimeInGMTFormatted") or "")[:10], "sport": it.get("activityType")}
+        prof["prs"] = out
+
     part("lthr", lt)
+    part("prs", prs)
     part("zones", zones)
     part("race", race)
     part("vo2max", vo2)
@@ -284,7 +296,7 @@ def sync_profile(c, g=None) -> dict:
                   ((date.today() - timedelta(days=14)).isoformat(),)).fetchone()
     if r and r["n"] and r["n"] >= 5:
         prof["rest_hr"] = round(r["a"])
-    prof = {k: v for k, v in prof.items() if v is not None}
+    prof = {k: v for k, v in prof.items() if v not in (None, {})}
     prof["updated"] = date.today().isoformat()
     c.execute("INSERT OR REPLACE INTO kv(k,v) VALUES('garmin_profile',?)", (json.dumps(prof),))
     applied = {}
@@ -295,3 +307,68 @@ def sync_profile(c, g=None) -> dict:
                 applied[key] = prof[key]
     c.commit()
     return {"profile": prof, "applied": applied, "errors": notes}
+
+
+def _down(seq, n):
+    if len(seq) <= n:
+        return list(range(len(seq)))
+    step = len(seq) / n
+    return [int(i * step) for i in range(n)]
+
+
+def fetch_activity_detail(c, ext_id: str, g=None, refresh: bool = False) -> dict:
+    """Detail aktivitas Garmin (ringkasan, split per km, kurva HR/pace/elevasi, jalur GPS). Di-cache di activity_detail."""
+    if not refresh:
+        r = c.execute("SELECT json FROM activity_detail WHERE ext_id=?", (str(ext_id),)).fetchone()
+        if r:
+            return json.loads(r["json"])
+    g = g or _client()
+    out: dict = {"summary": {}, "splits": [], "series": {}, "track": []}
+    try:
+        a = g.get_activity(str(ext_id)) or {}
+        sd = a.get("summaryDTO") or {}
+        keys = ["distance", "duration", "movingDuration", "elevationGain", "elevationLoss", "averageSpeed", "maxSpeed",
+                "averageHR", "maxHR", "averageRunCadence", "maxRunCadence", "calories", "aerobicTrainingEffect",
+                "anaerobicTrainingEffect", "activityTrainingLoad", "averagePower", "maxPower", "minTemperature",
+                "maxTemperature", "minElevation", "maxElevation", "strideLength", "avgGroundContactTime",
+                "avgVerticalOscillation", "vO2MaxValue"]
+        out["summary"] = {k: sd.get(k) for k in keys if sd.get(k) is not None}
+        out["summary"]["name"] = a.get("activityName")
+        out["summary"]["type"] = (a.get("activityTypeDTO") or {}).get("typeKey")
+        out["summary"]["start"] = sd.get("startTimeLocal")
+    except Exception as e:  # noqa: BLE001
+        out["summary_error"] = type(e).__name__
+    try:
+        sp = g.get_activity_splits(str(ext_id)) or {}
+        for i, lap in enumerate(sp.get("lapDTOs") or []):
+            d = lap.get("distance") or 0
+            sec = lap.get("duration") or 0
+            out["splits"].append({"n": i + 1, "km": round(d / 1000, 2), "time_s": round(sec),
+                                  "pace": round(sec / (d / 1000)) if d > 50 else None,
+                                  "hr": lap.get("averageHR"), "gain": lap.get("elevationGain"), "loss": lap.get("elevationLoss")})
+    except Exception as e:  # noqa: BLE001
+        out["splits_error"] = type(e).__name__
+    try:
+        dt = g.get_activity_details(str(ext_id), maxchart=1500, maxpoly=2000) or {}
+        idx = {d.get("key"): d.get("metricsIndex") for d in dt.get("metricDescriptors") or []}
+        rows = [m.get("metrics") or [] for m in dt.get("activityDetailMetrics") or []]
+
+        def col(key):
+            i = idx.get(key)
+            return [(r[i] if i is not None and i < len(r) else None) for r in rows]
+
+        dist, hr, spd, ele, cad = col("sumDistance"), col("directHeartRate"), col("directSpeed"), col("directElevation"), col("directRunCadence")
+        sel = _down(dist, 300)
+        pace = lambda v: round(1000 / v) if v and v > 0.3 else None  # noqa: E731
+        out["series"] = {"km": [round((dist[i] or 0) / 1000, 3) for i in sel], "hr": [hr[i] for i in sel],
+                         "pace": [pace(spd[i]) for i in sel], "ele": [ele[i] for i in sel], "cad": [cad[i] for i in sel]}
+        poly = (dt.get("geoPolylineDTO") or {}).get("polyline") or []
+        out["track"] = [[round(p["lat"], 5), round(p["lon"], 5)] for p in (poly[i] for i in _down(poly, 500))
+                        if p.get("lat") is not None and p.get("lon") is not None]
+    except Exception as e:  # noqa: BLE001
+        out["series_error"] = type(e).__name__
+    if out["summary"] or out["series"].get("km"):
+        c.execute("INSERT OR REPLACE INTO activity_detail(ext_id,json,fetched) VALUES(?,?,?)",
+                  (str(ext_id), json.dumps(out), date.today().isoformat()))
+        c.commit()
+    return out

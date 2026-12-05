@@ -11,7 +11,7 @@ from fastapi.responses import FileResponse, PlainTextResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from . import auth, garmin_sync, importers, metrics, performance, planner
+from . import auth, garmin_sync, history, importers, metrics, performance, planner
 from .db import ACT_COLS, get_db, get_settings, save_settings
 
 HERE = os.path.dirname(__file__)
@@ -70,6 +70,31 @@ def api_activities(days: int = 60, start: str | None = None, end: str | None = N
         return rows(c.execute(f"SELECT {ACT_COLS} FROM activities WHERE day>=? AND day<=? ORDER BY start_time DESC",
                               (start[:10], end[:10])))
     return rows(c.execute(f"SELECT {ACT_COLS} FROM activities WHERE day>=? ORDER BY start_time DESC", (since(days),)))
+
+
+@app.get("/api/activity/{act_id}")
+def api_activity(act_id: int, refresh: int = 0):
+    c = get_db()
+    r = c.execute(f"SELECT {ACT_COLS} FROM activities WHERE id=?", (act_id,)).fetchone()
+    if not r:
+        raise HTTPException(404, "Aktivitas tidak ditemukan")
+    a = dict(r)
+    detail, err = None, None
+    if a["source"] == "garmin" and a["ext_id"]:
+        try:
+            detail = garmin_sync.fetch_activity_detail(c, a["ext_id"], refresh=bool(refresh))
+        except Exception as e:  # noqa: BLE001
+            err = f"Detail dari Garmin gagal diambil ({type(e).__name__}). Token mungkin kedaluwarsa."
+    else:
+        err = "Detail rinci hanya tersedia untuk aktivitas dari Garmin."
+    return {"activity": a, "detail": detail, "error": err}
+
+
+@app.get("/api/history")
+def api_history():
+    c = get_db()
+    s = get_settings(c)
+    return {"records": history.records(c), "trend": history.yearly(c), "analysis": history.analysis(c, s), "status": history.status(c)}
 
 
 @app.get("/api/wellness")

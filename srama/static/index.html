@@ -36,6 +36,9 @@ label{display:block;color:var(--mute);font-size:12px;margin:8px 0 3px}
 .chip{font-size:11px;border-radius:4px;padding:1px 5px;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .chip.p{border:1px dashed var(--blue);color:var(--blue)}.chip.a{background:#2c4a3a;color:#b9ecce}.chip.r{background:var(--bad);color:#fff}
 .modal{position:fixed;inset:0;background:#000a;display:none;align-items:center;justify-content:center;z-index:20;padding:12px}.modal.on{display:flex}
+.modal .in.wide{width:min(920px,100%)}
+.chip.a{cursor:pointer}.clk{cursor:pointer}.clk:hover{background:#ffffff0d}
+#am{height:260px;border-radius:8px;margin:8px 0}
 .modal .in{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:16px;width:min(640px,100%);max-height:92vh;overflow:auto}
 .tag{display:inline-block;padding:1px 7px;border-radius:10px;font-size:11px;background:var(--panel2);color:var(--mute)}
 .ph-base{color:var(--blue)}.ph-build{color:var(--warn)}.ph-peak{color:var(--bad)}.ph-taper{color:var(--ok)}
@@ -98,6 +101,20 @@ canvas{max-height:300px}
     <div class="row"><div style="max-width:160px"><label>Rentang</label><select id="z-weeks" onchange="loadPerf()"><option value="4">4 minggu</option><option value="8" selected>8 minggu</option><option value="12">12 minggu</option></select></div></div>
     <canvas id="c-zones"></canvas><div id="zone-sum" style="margin-top:10px"></div>
     <p class="note" id="zone-note"></p></div>
+</section>
+
+<section class="view" id="v-hist">
+  <div class="box"><h3>Analisis kemampuan saat ini</h3><div id="h-sum"></div><table id="h-ana"></table></div>
+  <div class="grid two" style="margin-top:12px">
+    <div class="box"><h3>Rekor</h3><table id="h-rec"></table><p class="note">Klik baris untuk membuka detail aktivitas.</p></div>
+    <div class="box"><h3>Terbaik 5K / 10K / HM / FM</h3><table id="h-eff"></table><p class="note">PR Garmin = segmen tercepat di dalam aktivitas mana pun. "Aktivitas penuh" = aktivitas yang jaraknya pas.</p></div>
+  </div>
+  <div class="grid two" style="margin-top:12px">
+    <div class="box"><h3>Per tahun</h3><canvas id="c-year"></canvas></div>
+    <div class="box"><h3>Per bulan (24 bulan)</h3><canvas id="c-month"></canvas></div>
+  </div>
+  <div class="box" style="margin-top:12px"><h3>Ringkasan per tahun</h3><table id="h-years"></table></div>
+  <div class="box" style="margin-top:12px"><h3>Status data</h3><div id="h-status" class="muted"></div></div>
 </section>
 
 <section class="view" id="v-cal">
@@ -184,8 +201,8 @@ const gridC='#323741',tickC='#9aa1ad';
 function baseOpts(extra={}){return {responsive:true,interaction:{mode:'index',intersect:false},plugins:{legend:{labels:{color:tickC,boxWidth:10}}},scales:{x:{ticks:{color:tickC,maxTicksLimit:8},grid:{color:gridC}},y:{ticks:{color:tickC},grid:{color:gridC}}},...extra}}
 function line(id,labels,sets,opts){return chart(id,{type:'line',data:{labels,datasets:sets.map(s=>({tension:.25,pointRadius:0,borderWidth:2,spanGaps:true,...s}))},options:opts||baseOpts()})}
 
-const VIEWS=[['home','Ringkasan'],['health','Kesehatan'],['load','Beban'],['perf','Performa'],['cal','Kalender'],['plan','Rencana'],['course','Rute'],['set','Pengaturan']];
-const LOADERS={home:loadHome,health:loadHealth,load:loadLoad,perf:loadPerf,cal:loadCal,plan:loadPlans,course:loadCourses,set:loadSet};
+const VIEWS=[['home','Ringkasan'],['health','Kesehatan'],['load','Beban'],['perf','Performa'],['cal','Kalender'],['hist','Riwayat'],['plan','Rencana'],['course','Rute'],['set','Pengaturan']];
+const LOADERS={home:loadHome,health:loadHealth,load:loadLoad,perf:loadPerf,cal:loadCal,hist:loadHist,plan:loadPlans,course:loadCourses,set:loadSet};
 $('nav').innerHTML=VIEWS.map(([k,n])=>`<button data-v="${k}" onclick="show('${k}')">${n}</button>`).join('');
 function show(k){
   VIEWS.forEach(([v])=>{$('v-'+v).classList.toggle('on',v===k)});
@@ -280,6 +297,70 @@ async function loadPerf(){
   $('zone-note').textContent=z.hint+(z.estimated_share_pct?` ${z.estimated_share_pct}% waktu dihitung dari HR rata-rata aktivitas (tanpa data detak per detik), jadi kurang tepat.`:'');
 }
 
+
+/* ---------- Riwayat + detail aktivitas ---------- */
+const fmtKm=m=>(m/1000).toFixed(m>=100000?0:1)+' km';
+const recVal=(r)=>r.kind==='dist'?fmtKm(r.value):r.kind==='time'?fmtT(r.value):r.kind==='elev'?Math.round(r.value)+' m':Math.round(r.value);
+async function loadHist(){
+  const d=await api('/api/history'); const R=d.records, T=d.trend, A=d.analysis, S=d.status;
+  $('h-sum').innerHTML=A.summary.length?'<ul style="margin:0 0 10px 18px">'+A.summary.map(x=>`<li>${esc(x)}</li>`).join('')+'</ul>':'';
+  $('h-ana').innerHTML=A.items.map(i=>`<tr><td class="muted" style="width:32%">${esc(i.label)}</td><td><b>${esc(i.value)}</b><div class="muted">${esc(i.note||'')}</div></td></tr>`).join('');
+  $('h-rec').innerHTML='<tr><th>Rekor</th><th>Nilai</th><th>Aktivitas</th></tr>'+R.records.map(r=>`<tr class="clk" onclick="openAct(${r.activity.id})"><td>${esc(r.label)}</td><td><b>${recVal(r)}</b></td><td class="muted">${r.activity.day} &middot; ${esc((r.activity.name||'').slice(0,28))}</td></tr>`).join('');
+  $('h-eff').innerHTML='<tr><th>Jarak</th><th>PR Garmin</th><th>Aktivitas penuh</th></tr>'+R.efforts.map(e=>{
+    const g=e.garmin_pr, a=e.full_activity;
+    return `<tr><td>${esc(e.label)}</td><td>${g?`<b>${fmtT(g.value)}</b><div class="muted">${esc(g.date||'')}</div>`:'-'}</td><td>${a?`<span class="clk" onclick="openAct(${a.id})"><b>${fmtT(a.time_s)}</b><div class="muted">${a.day}</div></span>`:'-'}</td></tr>`}).join('');
+  const Y=T.years;
+  chart('c-year',{type:'bar',data:{labels:Y.map(y=>y.period),datasets:[
+    {label:'Lari (km)',data:Y.map(y=>y.run_km),backgroundColor:'#6fcf97'},{label:'Sepeda (km)',data:Y.map(y=>y.ride_km),backgroundColor:'#7fb8e6'},
+    {label:'Sesi',data:Y.map(y=>y.sessions),type:'line',borderColor:'#f2c744',yAxisID:'y2'}]},
+    options:baseOpts({scales:{x:{ticks:{color:tickC},grid:{color:gridC}},y:{ticks:{color:tickC},grid:{color:gridC}},y2:{position:'right',ticks:{color:tickC},grid:{display:false}}}})});
+  const M=T.months;
+  chart('c-month',{type:'bar',data:{labels:M.map(m=>m.period.slice(2)),datasets:[{label:'Lari (km)',data:M.map(m=>m.run_km),backgroundColor:'#6fcf97'},{label:'Sepeda (km)',data:M.map(m=>m.ride_km),backgroundColor:'#7fb8e6'},
+    {label:'Elevasi (m)',data:M.map(m=>m.elev_m),type:'line',borderColor:'#f2994a',yAxisID:'y2'}]},
+    options:baseOpts({scales:{x:{ticks:{color:tickC,maxTicksLimit:12},grid:{color:gridC}},y:{ticks:{color:tickC},grid:{color:gridC}},y2:{position:'right',ticks:{color:tickC},grid:{display:false}}}})});
+  $('h-years').innerHTML='<tr><th>Tahun</th><th>Sesi</th><th>Lari (km)</th><th>Sepeda (km)</th><th>Jam</th><th>Elevasi (m)</th><th>Load</th></tr>'+Y.slice().reverse().map(y=>`<tr><td>${y.period}</td><td>${y.sessions}</td><td>${y.run_km}</td><td>${y.ride_km}</td><td>${y.hours}</td><td>${y.elev_m}</td><td>${y.load}</td></tr>`).join('');
+  const a=S.activities, w=S.wellness, pc=a.n?Math.round(a.hh/a.n*100):0;
+  $('h-status').innerHTML=`Aktivitas: <b>${a.n}</b> (${a.first||'-'} s/d ${a.last||'-'}); sumber: ${Object.entries(S.sources).map(([k,v])=>k+' '+v).join(', ')||'-'}. Dengan HR ${a.hr}, dengan zona HR ${a.hh} (${pc}%), dengan elevasi ${a.el}.<br>`+
+    `Data harian (tidur/HRV/dll): <b>${w.n}</b> hari (${w.first||'-'} s/d ${w.last||'-'}); backfill sampai ${S.wellness_backfill_to||'belum dimulai'}. Detail aktivitas tersimpan: ${S.details_cached}.`;
+}
+let amap=null;
+async function openAct(id){
+  $('modal-in').className='in wide'; $('modal-in').innerHTML='<div class="muted">Memuat detail...</div>'; $('modal').classList.add('on');
+  let d; try{d=await api('/api/activity/'+id)}catch(e){$('modal-in').innerHTML=`<p>${esc(e.message)}</p><button class="b" onclick="closeM()">Tutup</button>`;return}
+  const a=d.activity, x=d.detail||{}, s=x.summary||{};
+  const spd=s.averageSpeed||(a.distance_m&&a.duration_s?a.distance_m/a.duration_s:0);
+  const tile=(k,v)=>v==null||v===''?'':card(k,`<span style="font-size:18px">${v}</span>`);
+  const run=/run|hik|walk/.test(a.sport||'');
+  $('modal-in').innerHTML=`<div style="display:flex;justify-content:space-between;gap:8px"><h3 style="margin:0">${esc(a.name||sp(a.sport))}</h3><button class="b" onclick="closeM()">Tutup</button></div>
+    <div class="muted">${esc(a.start_time.slice(0,16))} &middot; ${esc(sp(a.sport))}</div>
+    <div class="grid cards" style="margin-top:8px">
+      ${tile('Jarak',a.distance_m?fmtKm(a.distance_m):null)}${tile('Waktu',a.duration_s?fmtT(a.duration_s):null)}
+      ${tile(run?'Pace rata-rata':'Kecepatan',spd?(run?fmtP(1000/spd):(spd*3.6).toFixed(1)+' km/j'):null)}
+      ${tile('Naik / turun',a.elev_gain_m!=null?Math.round(a.elev_gain_m)+' m'+(s.elevationLoss?' / '+Math.round(s.elevationLoss)+' m':''):null)}
+      ${tile('HR rata / maks',a.avg_hr?Math.round(a.avg_hr)+' / '+Math.round(a.max_hr||0):null)}
+      ${tile('Kalori',a.calories?Math.round(a.calories):null)}${tile('Load SRAMA',a.load!=null?Math.round(a.load):null)}
+      ${tile('Training effect',s.aerobicTrainingEffect!=null?s.aerobicTrainingEffect+(s.anaerobicTrainingEffect!=null?' / '+s.anaerobicTrainingEffect:''):null)}
+      ${tile('Kadens',s.averageRunCadence?Math.round(s.averageRunCadence)+' spm':null)}${tile('Daya rata-rata',s.averagePower?Math.round(s.averagePower)+' W':null)}
+      ${tile('Suhu',s.maxTemperature!=null?Math.round(s.minTemperature)+'-'+Math.round(s.maxTemperature)+' C':null)}${tile('Ketinggian',s.maxElevation!=null?Math.round(s.minElevation)+'-'+Math.round(s.maxElevation)+' m':null)}
+    </div>
+    ${d.error?`<p class="note">${esc(d.error)}</p>`:''}
+    ${(x.track||[]).length>1?'<div id="am"></div>':''}
+    ${(x.series||{}).km&&x.series.km.length?'<div class="grid two"><div><canvas id="a-hr"></canvas></div><div><canvas id="a-pace"></canvas></div><div><canvas id="a-ele"></canvas></div></div>':''}
+    ${(x.splits||[]).length?`<h4>Split</h4><table><tr><th>#</th><th>Jarak</th><th>Waktu</th><th>Pace</th><th>HR</th><th>Naik</th></tr>${x.splits.map(p=>`<tr><td>${p.n}</td><td>${p.km}</td><td>${fmtT(p.time_s)}</td><td>${p.pace?fmtP(p.pace):'-'}</td><td>${p.hr?Math.round(p.hr):'-'}</td><td>${p.gain!=null?Math.round(p.gain):'-'}</td></tr>`).join('')}</table>`:''}`;
+  if((x.track||[]).length>1){
+    if(amap){amap.remove();amap=null}
+    amap=L.map('am'); L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:18,attribution:'&copy; OpenStreetMap'}).addTo(amap);
+    const pl=L.polyline(x.track,{color:'#f2c744',weight:3}).addTo(amap); amap.fitBounds(pl.getBounds(),{padding:[12,12]}); setTimeout(()=>amap&&amap.invalidateSize(),200);
+  }
+  const se=x.series;
+  if(se&&se.km&&se.km.length){
+    const mk=(id,label,data,color,extra={})=>chart(id,{type:'line',data:{labels:se.km.map(k=>k.toFixed(1)),datasets:[{label,data,borderColor:color,pointRadius:0,borderWidth:1.5,spanGaps:true}]},options:baseOpts({plugins:{legend:{labels:{color:tickC,boxWidth:10}}},...extra})});
+    mk('a-hr','HR (bpm)',se.hr,'#e5635e');
+    mk('a-pace','Pace (menit/km)',se.pace.map(v=>v&&v<1200?v:null),'#6fcf97',{scales:{x:{ticks:{color:tickC,maxTicksLimit:8},grid:{color:gridC}},y:{reverse:true,ticks:{color:tickC,callback:v=>Math.floor(v/60)+':'+pad(Math.round(v%60))},grid:{color:gridC}}}});
+    mk('a-ele','Elevasi (m)',se.ele,'#7fb8e6');
+  }
+}
+
 /* ---------- Kalender + workout builder ---------- */
 let cal=new Date(); cal.setDate(1);
 const calMove=n=>{cal.setMonth(cal.getMonth()+n);loadCal()}, calToday=()=>{cal=new Date();cal.setDate(1);loadCal()};
@@ -293,7 +374,7 @@ async function loadCal(){
   for(let i=0;i<42;i++){
     const d=new Date(start.getTime()+i*864e5), k=iso(d);
     const chips=(P[k]||[]).map(x=>`<div class="chip ${x.kind==='race'?'r':'p'}" onclick="event.stopPropagation();editW(${x.id})">${esc(x.title)}${x.duration_min?' '+Math.round(x.duration_min)+'m':''}</div>`).join('')+
-      (A[k]||[]).map(x=>`<div class="chip a">${esc(sp(x.sport))} ${x.distance_m>500?(x.distance_m/1000).toFixed(1)+'km ':''}${Math.round(x.duration_s/60)}m</div>`).join('');
+      (A[k]||[]).map(x=>`<div class="chip a" onclick="event.stopPropagation();openAct(${x.id})">${esc(sp(x.sport))} ${x.distance_m>500?(x.distance_m/1000).toFixed(1)+'km ':''}${Math.round(x.duration_s/60)}m</div>`).join('');
     h+=`<div class="cell ${d.getMonth()!==m?'out':''} ${k===iso(new Date())?'today':''}" onclick="editW(0,'${k}')"><div class="d">${d.getDate()}</div>${chips}</div>`;
   }
   $('cal').innerHTML=h;
@@ -321,9 +402,9 @@ function editW(id,day){
    <div class="row" style="margin-top:6px"><button class="b" onclick="addStep('warmup')">+ Pemanasan</button><button class="b" onclick="addStep('work')">+ Kerja</button><button class="b" onclick="addStep('rest')">+ Pemulihan</button><button class="b" onclick="addStep('cooldown')">+ Pendinginan</button></div>
    <label>Catatan</label><textarea id="w-notes" rows="2" style="width:100%">${esc(x.notes||'')}</textarea>
    <div class="row" style="margin-top:12px"><button class="b pri" onclick="saveW(${id})">Simpan</button>${id?`<button class="b" onclick="window.open('/api/planned/${id}/export')">Ekspor teks</button><button class="b del" onclick="delW(${id})">Hapus</button>`:''}<button class="b" onclick="closeM()">Tutup</button></div>`;
-  $('modal').classList.add('on'); drawSteps();
+  $('modal-in').className='in'; $('modal').classList.add('on'); drawSteps();
 }
-const closeM=()=>$('modal').classList.remove('on');
+const closeM=()=>{$('modal').classList.remove('on');$('modal-in').className='in';if(amap){amap.remove();amap=null}};
 $('modal').addEventListener('click',e=>{if(e.target.id==='modal')closeM()});
 async function saveW(id){
   const b={day:$('w-day').value,title:$('w-title').value||'Workout',sport:$('w-sport').value,kind:$('w-kind').value,duration_min:+$('w-dur').value||0,target_load:+$('w-load').value||0,steps:curSteps,notes:$('w-notes').value};
