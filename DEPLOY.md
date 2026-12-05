@@ -78,3 +78,8 @@ Garmin tidak punya push/realtime untuk aplikasi pribadi, jadi sinkron dilakukan 
 - Otomatis: cPanel -> Cron Jobs, tiap 30 menit:
   `*/30 * * * * /home/USER/virtualenv/srama-app/3.13/bin/python -m srama.sync_job >> /home/USER/srama-sync.log 2>&1`
   dengan `cd /home/USER/srama-app &&` di depan perintah. Mode inkremental hanya mengambil sejak aktivitas terakhir.
+
+### Tanpa terminal
+- Login Garmin: jalankan `python garmin_login.py` di komputer sendiri, unggah isi `~/.garminconnect` ke `/home/USER/.garminconnect/`.
+- Riwayat penuh: buat satu cron sementara dengan perintah `cd /home/USER/srama-app && /home/USER/virtualenv/srama-app/3.13/bin/python run_sync.py --all --since 2018-01-01 >> /home/USER/srama-sync.log 2>&1`, lalu hapus setelah log selesai.
+- Rutin: cron tiap 30 menit dengan `python run_sync.py` (tanpa argumen).
