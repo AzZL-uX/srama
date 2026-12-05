@@ -15,11 +15,19 @@ dan diuji di Python 3.12-3.13. Versi lebih lama belum diuji.
 - Application Entry point: `application`
 
 ## 3. Ambil kode
-Lewat Terminal cPanel atau SSH, di folder application root:
+Aplikasi yang baru dibuat cPanel berisi berkas contoh (termasuk `passenger_wsgi.py` bawaan). Berkas SRAMA harus menimpanya.
+
+**Repo privat (default):** unduh ZIP dari GitHub (Code > Download ZIP), unggah ke folder application root lewat
+File Manager, lalu Extract. Pindahkan isi folder hasil ekstrak (yang berisi `passenger_wsgi.py`, `srama/`, `requirements.txt`)
+ke application root dan timpa berkas yang sama. Jangan memasukkan token GitHub ke server tanpa perlu.
+
+**Repo publik, atau memakai deploy key:** lewat Terminal cPanel/SSH:
 ```
-git clone https://github.com/AzZL-uX/srama .
+git clone https://github.com/AzZL-uX/srama.git ~/srama-src
+cp -a ~/srama-src/. ~/srama-app/
 ```
-Kalau folder tidak kosong, unggah zip dari GitHub (Code > Download ZIP) dan ekstrak di sana.
+
+Pastikan di application root ada `passenger_wsgi.py` versi SRAMA (isinya `from srama.app import app` dan `ASGIMiddleware`).
 
 ## 4. Pasang paket
 Di halaman Setup Python App: kolom "Configuration files" isi `requirements.txt`, klik **Run Pip Install**.
@@ -55,7 +63,7 @@ Catatan: database laptop dan server terpisah, jadi pilih salah satu sebagai data
 - Halaman "Incomplete response" atau 503: lihat `stderr.log` di application root. Biasanya paket gagal terpasang.
 - Perubahan kode tidak muncul: klik Restart (atau `touch tmp/restart.txt` di application root).
 - Lupa sandi: ganti `SRAMA_PASSWORD` lalu Restart. Semua sesi lama otomatis tidak berlaku.
-- Setelah memperbarui kode dari GitHub: `git pull`, `pip install -r requirements.txt`, lalu Restart.
+- Setelah memperbarui kode: unduh ZIP terbaru (atau `git pull` bila memakai git), timpa berkas, `pip install -r requirements.txt`, lalu Restart.
 
 ## Alternatif: VPS
 Di VPS (mis. yang kamu punya): `pip install -e .`, set `SRAMA_PASSWORD`, `SRAMA_HOST=127.0.0.1`, jalankan `srama` di
