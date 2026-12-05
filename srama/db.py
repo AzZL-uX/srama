@@ -85,9 +85,10 @@ def get_db() -> sqlite3.Connection:
     if path not in _schema_done:
         c.executescript(SCHEMA)
         cols = {r["name"] for r in c.execute("PRAGMA table_info(activities)")}
-        if "hr_hist" not in cols:  # migrasi DB lama
-            c.execute("ALTER TABLE activities ADD COLUMN hr_hist TEXT")
-            c.commit()
+        for col, typ in (("hr_hist", "TEXT"), ("start_lat", "REAL"), ("start_lon", "REAL"), ("end_lat", "REAL"), ("end_lon", "REAL")):
+            if col not in cols:  # migrasi DB lama
+                c.execute(f"ALTER TABLE activities ADD COLUMN {col} {typ}")
+        c.commit()
         _schema_done.add(path)
     _local.conn, _local.path = c, path
     return c

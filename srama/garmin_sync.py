@@ -54,14 +54,17 @@ def sync_activities(c, s: dict, days: int = 30, start: str | None = None, end: s
             "distance_m": a.get("distance"), "duration_s": a.get("duration"),
             "elev_gain_m": a.get("elevationGain"), "avg_hr": a.get("averageHR"),
             "max_hr": a.get("maxHR"), "calories": a.get("calories"),
+            "start_lat": a.get("startLatitude"), "start_lon": a.get("startLongitude"),
+            "end_lat": a.get("endLatitude"), "end_lon": a.get("endLongitude"),
         }
         if not row["start_time"]:
             continue
         row["load"] = activity_load(row, s)
         c.execute(
-            """INSERT INTO activities(source,ext_id,start_time,day,sport,name,distance_m,duration_s,elev_gain_m,avg_hr,max_hr,calories,load)
-               VALUES(:source,:ext_id,:start_time,:day,:sport,:name,:distance_m,:duration_s,:elev_gain_m,:avg_hr,:max_hr,:calories,:load)
+            """INSERT INTO activities(source,ext_id,start_time,day,sport,name,distance_m,duration_s,elev_gain_m,avg_hr,max_hr,calories,load,start_lat,start_lon,end_lat,end_lon)
+               VALUES(:source,:ext_id,:start_time,:day,:sport,:name,:distance_m,:duration_s,:elev_gain_m,:avg_hr,:max_hr,:calories,:load,:start_lat,:start_lon,:end_lat,:end_lon)
                ON CONFLICT(source,ext_id) DO UPDATE SET name=excluded.name, load=excluded.load,
+               start_lat=excluded.start_lat, start_lon=excluded.start_lon, end_lat=excluded.end_lat, end_lon=excluded.end_lon,
                distance_m=excluded.distance_m, duration_s=excluded.duration_s, elev_gain_m=excluded.elev_gain_m,
                avg_hr=excluded.avg_hr, max_hr=excluded.max_hr, calories=excluded.calories""",
             row,

@@ -87,3 +87,7 @@ Garmin tidak punya push/realtime untuk aplikasi pribadi, jadi sinkron dilakukan 
 ### Riwayat tidur/HRV/RHR/readiness dari awal
 Tambahkan ke cron sinkron rutin: `run_sync.py --wellness-since 2019-12-01 --wellness-max 300`.
 Tiap jalan memproses maksimal 300 hari ke belakang dan melanjutkan dari penanda terakhir; setelah mencapai tanggal itu, ia tidak melakukan apa-apa lagi.
+
+### Rute serupa (koordinat awal/akhir)
+Aktivitas lama belum punya koordinat. Setelah update kode, hapus `/home/USER/.srama-backfill-done` agar cron riwayat penuh
+berjalan sekali lagi; koordinat ikut diperbarui tanpa menduplikasi data.

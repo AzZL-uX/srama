@@ -52,7 +52,7 @@ def _steps(kind: str, phase: str, week: int) -> list[dict]:
 
 def generate(race_name: str, race_date: str, distance_km: float, elev_gain_m: float,
              days_per_week: int, long_day: str, current_ctl: float, start: str | None = None,
-             strength_days: int = 1) -> dict:
+             strength_days: int = 1, recovery_every: int = 4, recovery_drop: float = 0.25) -> dict:
     race = date.fromisoformat(race_date)
     today = date.fromisoformat(start) if start else date.today()
     start_monday = today - timedelta(days=today.weekday())
@@ -85,8 +85,10 @@ def generate(race_name: str, race_date: str, distance_km: float, elev_gain_m: fl
     for k, wk in enumerate(ramp_weeks):
         frac = (k + 1) / n_ramp
         t = base_weekly + (ceiling - base_weekly) * frac
-        if (k + 1) % 4 == 0 and wk["phase"] != "peak":      # recovery week every 4th
-            t *= 0.75
+        wk["recovery"] = False
+        if recovery_every >= 2 and (k + 1) % recovery_every == 0 and wk["phase"] != "peak":   # minggu pemulihan
+            t *= 1 - recovery_drop
+            wk["recovery"] = True
         wk["target"] = round(t)
     peak_t = max([x["target"] for x in ramp_weeks] or [base_weekly])
     t_idx = 0
@@ -142,5 +144,5 @@ def generate(race_name: str, race_date: str, distance_km: float, elev_gain_m: fl
         "day": race.isoformat(), "title": f"RACE: {race_name}", "sport": "running", "kind": "race",
         "duration_min": 0, "target_load": 0, "steps": [], "notes": f"{distance_km:g} km, +{elev_gain_m:g} m", "phase": "race",
     })
-    summary = [{"week_start": w["monday"].isoformat(), "phase": w["phase"], "target_load": w["target"]} for w in weeks]
+    summary = [{"week_start": w["monday"].isoformat(), "phase": w["phase"], "target_load": w["target"], "recovery": bool(w.get("recovery"))} for w in weeks]
     return {"weeks": summary, "sessions": sorted(sessions, key=lambda s: s["day"])}

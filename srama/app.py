@@ -97,9 +97,54 @@ def api_history():
     return {"records": history.records(c), "trend": history.yearly(c), "analysis": history.analysis(c, s), "status": history.status(c)}
 
 
-@app.get("/api/wellness")
-def api_wellness(days: int = 60):
+@app.get("/api/totals")
+def api_totals(start: str, end: str):
     c = get_db()
+    try:
+        date.fromisoformat(start[:10]); date.fromisoformat(end[:10])
+    except ValueError:
+        raise HTTPException(400, "Tanggal harus YYYY-MM-DD")
+    return history.totals(c, get_settings(c), start[:10], end[:10])
+
+
+@app.get("/api/routes/similar")
+def api_routes_similar():
+    return history.similar_routes(get_db())
+
+
+@app.get("/api/calendar/weeks")
+def api_calendar_weeks(start: str, end: str):
+    """Ringkasan per minggu (Senin) untuk kalender: waktu, load, rencana, fitness/fatigue/form/ramp."""
+    c = get_db()
+    s = get_settings(c)
+    d0 = date.fromisoformat(start[:10]); d1 = date.fromisoformat(end[:10])
+    pm = {r["date"]: r for r in metrics.pmc(c, s, 3650)}
+    acts = c.execute("SELECT day,duration_s,load,distance_m FROM activities WHERE day>=? AND day<=?", (d0.isoformat(), d1.isoformat())).fetchall()
+    plan = c.execute("SELECT day,target_load FROM planned WHERE day>=? AND day<=?", (d0.isoformat(), d1.isoformat())).fetchall()
+    out = []
+    mon = d0 - timedelta(days=d0.weekday())
+    while mon <= d1:
+        sun = mon + timedelta(days=6)
+        a = [x for x in acts if mon.isoformat() <= x["day"] <= sun.isoformat()]
+        pl = [x for x in plan if mon.isoformat() <= x["day"] <= sun.isoformat()]
+        end_k = min(sun, date.today()).isoformat()
+        prev_k = (mon - timedelta(days=1)).isoformat()
+        cur = pm.get(end_k) if sun.isoformat() >= mon.isoformat() and mon <= date.today() else None
+        prv = pm.get(prev_k)
+        out.append({"week_start": mon.isoformat(), "sessions": len(a), "dur_s": round(sum(x["duration_s"] or 0 for x in a)),
+                    "dist_m": round(sum(x["distance_m"] or 0 for x in a)), "load": round(sum(x["load"] or 0 for x in a)),
+                    "planned_load": round(sum(x["target_load"] or 0 for x in pl)),
+                    "fitness": cur["ctl"] if cur else None, "fatigue": cur["atl"] if cur else None, "form": cur["tsb"] if cur else None,
+                    "ramp": round(cur["ctl"] - prv["ctl"], 1) if cur and prv else None})
+        mon += timedelta(days=7)
+    return out
+
+
+@app.get("/api/wellness")
+def api_wellness(days: int = 60, start: str | None = None, end: str | None = None):
+    c = get_db()
+    if start and end:
+        return rows(c.execute("SELECT * FROM wellness WHERE day>=? AND day<=? ORDER BY day", (start[:10], end[:10])))
     return rows(c.execute("SELECT * FROM wellness WHERE day>=? ORDER BY day", (since(days),)))
 
 
@@ -305,6 +350,8 @@ class PlanReq(BaseModel):
     days_per_week: int = 5
     long_day: str = "sat"
     strength_days: int = 1
+    recovery_every: int = 4
+    recovery_drop_pct: float = 25
     save: bool = False
 
 
@@ -315,7 +362,9 @@ def api_plan_generate(req: PlanReq):
     ctl = pm[-1]["ctl"] if pm else 20.0
     try:
         out = planner.generate(req.name, req.race_date, req.distance_km, req.elev_gain_m, req.days_per_week,
-                               req.long_day, ctl, strength_days=req.strength_days)
+                               req.long_day, ctl, strength_days=req.strength_days,
+                               recovery_every=max(0, min(req.recovery_every, 8)),
+                               recovery_drop=max(0.0, min(req.recovery_drop_pct, 50.0)) / 100)
     except ValueError as e:
         raise HTTPException(400, str(e))
     out["current_ctl"] = ctl

@@ -30,7 +30,7 @@ label{display:block;color:var(--mute);font-size:12px;margin:8px 0 3px}
 .row{display:flex;gap:10px;flex-wrap:wrap;align-items:end}.row>div{flex:1;min-width:100px}.row>div input,.row>div select,.row>div textarea{width:100%;min-width:0}
 .srow{display:grid;grid-template-columns:110px 64px 72px 1fr 38px;gap:6px;margin-bottom:5px}.srow input,.srow select{width:100%;min-width:0}.shead{color:var(--mute);font-size:11px}
 .bar{height:8px;background:var(--panel2);border-radius:5px;overflow:hidden}.bar i{display:block;height:100%;background:var(--acc)}
-.cal{display:grid;grid-template-columns:repeat(7,1fr);gap:4px}.cal .h{color:var(--mute);font-size:12px;text-align:center}
+.cal{display:grid;grid-template-columns:repeat(7,minmax(0,1fr)) minmax(120px,150px);gap:4px}.wk{background:#1b2230;border:1px solid var(--line);border-radius:6px;padding:6px;font-size:11px;line-height:1.5}.wk b{color:var(--txt)}.wl{font-size:10px;color:var(--mute);margin-top:3px;line-height:1.3}@media(max-width:700px){.cal{grid-template-columns:repeat(7,minmax(0,1fr))}.wk{display:none}}.cal .h{color:var(--mute);font-size:12px;text-align:center}
 .cell{background:var(--panel);border:1px solid var(--line);border-radius:6px;min-height:92px;padding:4px;cursor:pointer;overflow:hidden}
 .cell.out{opacity:.4}.cell.today{border-color:var(--acc)}.cell .d{font-size:11px;color:var(--mute)}
 .chip{font-size:11px;border-radius:4px;padding:1px 5px;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -117,6 +117,25 @@ canvas{max-height:300px}
   <div class="box" style="margin-top:12px"><h3>Status data</h3><div id="h-status" class="muted"></div></div>
 </section>
 
+<section class="view" id="v-tot">
+  <div class="box"><div class="row">
+    <div><label>Rentang</label><select id="to-pre" onchange="totPreset()"><option value="ytd">Tahun ini</option><option value="365">12 bulan terakhir</option><option value="90">90 hari</option><option value="30">30 hari</option><option value="all">Semua</option><option value="custom">Kustom</option></select></div>
+    <div><label>Dari</label><input id="to-a" type="date" onchange="$('to-pre').value='custom'"></div>
+    <div><label>Sampai</label><input id="to-b" type="date" onchange="$('to-pre').value='custom'"></div>
+    <div style="flex:0"><button class="b pri" onclick="loadTot()">Tampilkan</button></div></div></div>
+  <div class="grid cards" id="to-cards" style="margin-top:12px"></div>
+  <div class="grid two" style="margin-top:12px">
+    <div class="box"><h3>Per olahraga</h3><table id="to-groups"></table></div>
+    <div class="box"><h3>Zona HR (Z1-Z7)</h3><div id="to-zones"></div></div>
+  </div>
+  <div class="box" style="margin-top:12px"><h3>Distribusi intensitas</h3><div id="to-pol"></div></div>
+</section>
+
+<section class="view" id="v-sim">
+  <div class="box"><h3>Rute serupa</h3><p class="note" id="sim-note"></p>
+    <div class="grid two"><div><table id="sim-list"></table></div><div id="sim-detail" class="muted">Pilih rute di kiri.</div></div></div>
+</section>
+
 <section class="view" id="v-cal">
   <div class="row" style="align-items:center">
     <button class="b" onclick="calMove(-1)">&larr;</button><b id="cal-title" style="min-width:150px;text-align:center"></b><button class="b" onclick="calMove(1)">&rarr;</button>
@@ -138,11 +157,13 @@ canvas{max-height:300px}
       <div><label>Hari latihan / minggu</label><select id="p-dpw"><option>3</option><option>4</option><option selected>5</option><option>6</option></select></div>
       <div><label>Hari long run</label><select id="p-long"><option value="sat">Sabtu</option><option value="sun">Minggu</option><option value="fri">Jumat</option><option value="mon">Senin</option></select></div>
       <div><label>Strength / minggu</label><select id="p-str"><option>0</option><option selected>1</option><option>2</option></select></div>
+      <div><label>Minggu pemulihan tiap (minggu)</label><select id="p-rec"><option value="0">tidak ada</option><option value="3">3</option><option value="4" selected>4</option><option value="5">5</option></select></div>
+      <div><label>Penurunan load pemulihan (%)</label><input id="p-recd" type="number" value="25" min="0" max="50"></div>
       <div style="flex:0"><button class="b pri" onclick="genPlan(false)">Pratinjau</button></div>
     </div>
     <p class="note">Generator berbasis aturan (base, build, peak, taper) dari fitness (CTL) kamu sekarang. Ini titik awal, semua workout bisa diedit di Kalender. Bukan pengganti pelatih.</p>
   </div>
-  <div class="box" id="p-prev" style="display:none"><h3>Pratinjau <span id="p-sum" class="muted"></span></h3><canvas id="c-plan"></canvas><div style="margin-top:10px"><button class="b pri" onclick="genPlan(true)">Simpan ke Kalender</button></div></div>
+  <div class="box" id="p-prev" style="display:none"><h3>Pratinjau <span id="p-sum" class="muted"></span></h3><canvas id="c-plan"></canvas><div class="note">Hijau = Base, biru = Build, oranye = Peak, merah = Taper, ungu = minggu pemulihan.</div><div style="margin-top:10px"><button class="b pri" onclick="genPlan(true)">Simpan ke Kalender</button></div></div>
   <div class="box"><h3>Rencana tersimpan</h3><table id="t-plans"></table></div>
 </section>
 
@@ -201,8 +222,8 @@ const gridC='#323741',tickC='#9aa1ad';
 function baseOpts(extra={}){return {responsive:true,interaction:{mode:'index',intersect:false},plugins:{legend:{labels:{color:tickC,boxWidth:10}}},scales:{x:{ticks:{color:tickC,maxTicksLimit:8},grid:{color:gridC}},y:{ticks:{color:tickC},grid:{color:gridC}}},...extra}}
 function line(id,labels,sets,opts){return chart(id,{type:'line',data:{labels,datasets:sets.map(s=>({tension:.25,pointRadius:0,borderWidth:2,spanGaps:true,...s}))},options:opts||baseOpts()})}
 
-const VIEWS=[['home','Ringkasan'],['health','Kesehatan'],['load','Beban'],['perf','Performa'],['cal','Kalender'],['hist','Riwayat'],['plan','Rencana'],['course','Rute'],['set','Pengaturan']];
-const LOADERS={home:loadHome,health:loadHealth,load:loadLoad,perf:loadPerf,cal:loadCal,hist:loadHist,plan:loadPlans,course:loadCourses,set:loadSet};
+const VIEWS=[['home','Ringkasan'],['health','Kesehatan'],['load','Beban'],['perf','Performa'],['cal','Kalender'],['hist','Riwayat'],['tot','Totals'],['sim','Rute serupa'],['plan','Rencana'],['course','Rute'],['set','Pengaturan']];
+const LOADERS={home:loadHome,health:loadHealth,load:loadLoad,perf:loadPerf,cal:loadCal,hist:loadHist,tot:loadTot,sim:loadSim,plan:loadPlans,course:loadCourses,set:loadSet};
 $('nav').innerHTML=VIEWS.map(([k,n])=>`<button data-v="${k}" onclick="show('${k}')">${n}</button>`).join('');
 function show(k){
   VIEWS.forEach(([v])=>{$('v-'+v).classList.toggle('on',v===k)});
@@ -361,6 +382,61 @@ async function openAct(id){
   }
 }
 
+/* ---------- Totals ---------- */
+const ZC7=['#3bb89f','#6fcf97','#f2c744','#f2994a','#e5635e','#a06be0','#8a8fa0'];
+const fmtH=s=>{s=Math.round(s);const h=Math.floor(s/3600),m=Math.floor(s%3600/60);return h+'j '+pad(m)+'m'};
+function totPreset(){
+  const v=$('to-pre').value, today=new Date(); let a=new Date(today);
+  if(v==='ytd')a=new Date(today.getFullYear(),0,1); else if(v==='all')a=new Date(2000,0,1); else if(v!=='custom')a.setDate(a.getDate()-(+v-1));
+  if(v!=='custom'){$('to-a').value=iso(a);$('to-b').value=iso(today)}
+}
+async function loadTot(){
+  if(!$('to-a').value)totPreset();
+  const d=await api(`/api/totals?start=${$('to-a').value}&end=${$('to-b').value}`);
+  $('to-cards').innerHTML=card('Aktivitas',d.activities,'')+card('Minggu aktif',d.weeks_active,'')+card('Hari',d.span_days,d.days_active+' hari aktif')+
+    card('Jarak',(d.dist_m/1000).toFixed(0)+' km','')+card('Durasi',fmtH(d.dur_s),'')+card('Tanjakan',d.elev_m.toLocaleString('id-ID')+' m','')+card('Load',d.load.toLocaleString('id-ID'),'')+card('Kalori',d.kcal.toLocaleString('id-ID'),'kkal');
+  const GN={run:'Lari',ride:'Sepeda',walk:'Jalan / hiking',other:'Lainnya'};
+  $('to-groups').innerHTML='<tr><th>Olahraga</th><th>Sesi</th><th>Waktu</th><th>Jarak</th><th>Tanjakan</th><th>Load</th></tr>'+d.groups.sort((a,b)=>b.dur_s-a.dur_s).map(g=>`<tr><td>${GN[g.group]||g.group}</td><td>${g.n}</td><td>${fmtH(g.dur_s)}</td><td>${(g.dist_m/1000).toFixed(0)} km</td><td>${g.elev_m} m</td><td>${g.load}</td></tr>`).join('');
+  const z=d.zones, tot=z.seconds.reduce((a,b)=>a+b,0)||1, lo=['<'+z.bounds[0],...z.bounds.slice(0,-1).map((b,i)=>b+'-'+(z.bounds[i+1]-1)),'>='+z.bounds[5]];
+  $('to-zones').innerHTML=z.names.map((n,i)=>`<div style="display:grid;grid-template-columns:34px 1fr 64px 48px;gap:8px;align-items:center;margin:5px 0"><span>${n}</span><div class="bar"><i style="width:${z.pct[i]}%;background:${ZC7[i]}"></i></div><span class="muted">${fmtH(z.seconds[i])}</span><span>${z.pct[i]}%</span></div><div class="muted" style="margin:-4px 0 4px 42px;font-size:11px">${lo[i]} bpm</div>`).join('')+
+    `<p class="note">Batas zona = fraksi LTHR (${$('to-a').value?'':''}saat ini LTHR dari Pengaturan). ${z.no_hr?z.no_hr+' aktivitas tanpa HR tidak dihitung. ':''}Aktivitas tanpa histogram HR dihitung dari HR rata-rata (kurang tepat).</p>`;
+  const t3=z.three;
+  $('to-pol').innerHTML=z.class?`<div style="font-size:20px"><b>${z.class}</b> <span class="muted">PI ${z.pi==null?'-':z.pi}</span></div>
+    <div style="max-width:520px;margin-top:8px"><div>Z1+2: ${t3.z12}%</div><div class="bar"><i style="width:${t3.z12}%;background:#6fcf97"></i></div>
+    <div style="margin-top:6px">Z3+4: ${t3.z34}%</div><div class="bar"><i style="width:${t3.z34}%;background:#f2994a"></i></div>
+    <div style="margin-top:6px">Z5+: ${t3.z5}%</div><div class="bar"><i style="width:${t3.z5}%;background:#e5635e"></i></div></div>
+    <p class="note">Polarization Index = log10(Z1+2 / Z3+4 x Z5+) dalam persen (Treff dkk. 2019). Kategori (Polarized, Pyramidal, Threshold, HIIT, Base) memakai aturan pendekatan, bukan definisi baku.</p>`:'<span class="muted">Belum ada data HR di rentang ini.</span>';
+}
+
+/* ---------- Rute serupa ---------- */
+let SIM=[],simMap=null;
+async function loadSim(){
+  const d=await api('/api/routes/similar'); SIM=d.clusters;
+  $('sim-note').textContent=d.missing_coords&&!d.with_coords?'Koordinat awal belum tersimpan. Jalankan sinkron riwayat sekali lagi (hapus file .srama-backfill-done, atau sinkron manual) supaya titik awal dan akhir aktivitas terisi.':
+    `${d.with_coords} aktivitas punya koordinat${d.missing_coords?`, ${d.missing_coords} belum`:''}. Rute dianggap sama bila olahraga sama, titik awal dan akhir berdekatan, dan jarak mirip (±10%). Ini perkiraan, bukan pencocokan jalur penuh.`;
+  $('sim-list').innerHTML='<tr><th>Rute</th><th>Km</th><th>Kali</th><th>Terakhir</th></tr>'+(SIM.map((c,i)=>`<tr class="clk" onclick="showSim(${i})"><td>${esc(c.name.slice(0,34))}<div class="muted">${c.group==='ride'?'Sepeda':'Lari'}</div></td><td>${c.km}</td><td>${c.n}</td><td class="muted">${c.last}</td></tr>`).join('')||'<tr><td colspan="4" class="muted">Belum ada rute yang diulang.</td></tr>');
+  if(SIM.length)showSim(0);
+}
+async function showSim(i){
+  const c=SIM[i], A=c.acts;
+  $('sim-detail').innerHTML=`<h3 style="margin-top:0">${esc(c.name)}</h3><div class="muted">${c.n} kali, ${c.first} s/d ${c.last}, rata-rata ${c.km} km${c.best?`, tercepat ${fmtT(c.best.time_s)} (${c.best.day})`:''}</div>
+    <div id="sim-map" style="height:220px;border-radius:8px;margin:8px 0;display:none"></div><button class="b" onclick="simTrack(${i})">Tampilkan jalur</button>
+    <canvas id="c-sim" style="margin-top:10px"></canvas>
+    <table style="margin-top:8px"><tr><th>Tanggal</th><th>Waktu</th><th>Km/jam</th><th>HR</th><th>Naik</th></tr>${A.slice().reverse().map(a=>`<tr class="clk" onclick="openAct(${a.id})"><td>${a.day}</td><td>${fmtT(a.time_s)}</td><td>${a.speed_kmh??'-'}</td><td>${a.hr?Math.round(a.hr):'-'}</td><td>${a.gain!=null?Math.round(a.gain):'-'}</td></tr>`).join('')}</table>`;
+  chart('c-sim',{type:'line',data:{labels:A.map(a=>a.day),datasets:[
+    {label:'Kecepatan (km/jam)',data:A.map(a=>a.speed_kmh),borderColor:'#5aa9e6',backgroundColor:'#5aa9e6',yAxisID:'y'},
+    {label:'HR rata-rata',data:A.map(a=>a.hr?Math.round(a.hr):null),borderColor:'#e5635e',backgroundColor:'#e5635e',yAxisID:'y2'}]},
+    options:baseOpts({scales:{x:{ticks:{color:tickC,maxTicksLimit:8},grid:{color:gridC}},y:{position:'left',ticks:{color:tickC},grid:{color:gridC}},y2:{position:'right',ticks:{color:tickC},grid:{display:false}}}})});
+}
+async function simTrack(i){
+  const c=SIM[i]; $('sim-map').style.display='block';
+  const d=await api('/api/activity/'+c.acts[c.acts.length-1].id); const tr=(d.detail||{}).track||[];
+  if(simMap){simMap.remove();simMap=null}
+  simMap=L.map('sim-map').setView([c.lat,c.lon],13); L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:18,attribution:'&copy; OpenStreetMap'}).addTo(simMap);
+  if(tr.length>1){const pl=L.polyline(tr,{color:'#f2c744',weight:3}).addTo(simMap);simMap.fitBounds(pl.getBounds(),{padding:[10,10]})}else{L.marker([c.lat,c.lon]).addTo(simMap);toast(d.error||'Jalur belum tersedia; hanya titik awal ditampilkan')}
+  setTimeout(()=>simMap&&simMap.invalidateSize(),150);
+}
+
 /* ---------- Kalender + workout builder ---------- */
 let cal=new Date(); cal.setDate(1);
 const calMove=n=>{cal.setMonth(cal.getMonth()+n);loadCal()}, calToday=()=>{cal=new Date();cal.setDate(1);loadCal()};
@@ -368,14 +444,19 @@ async function loadCal(){
   const y=cal.getFullYear(),m=cal.getMonth();
   $('cal-title').textContent=cal.toLocaleDateString('id-ID',{month:'long',year:'numeric'});
   const first=new Date(y,m,1), off=(first.getDay()+6)%7, start=new Date(y,m,1-off), end=new Date(start.getTime()+41*864e5);
-  const [pl,ac]=await Promise.all([api(`/api/planned?start=${iso(start)}&end=${iso(end)}`),api(`/api/activities?start=${iso(start)}&end=${iso(end)}`)]);
-  const P={},A={}; pl.forEach(x=>(P[x.day]??=[]).push(x)); ac.forEach(x=>(A[x.day]??=[]).push(x));
-  window._pl=pl; let h=['Sen','Sel','Rab','Kam','Jum','Sab','Min'].map(d=>`<div class="h">${d}</div>`).join('');
+  const q=`start=${iso(start)}&end=${iso(end)}`;
+  const [pl,ac,wk,wl]=await Promise.all([api(`/api/planned?${q}`),api(`/api/activities?${q}`),api(`/api/calendar/weeks?${q}`),api(`/api/wellness?${q}`)]);
+  const P={},A={},W={}; pl.forEach(x=>(P[x.day]??=[]).push(x)); ac.forEach(x=>(A[x.day]??=[]).push(x)); wl.forEach(x=>W[x.day]=x);
+  window._pl=pl; let h=['Sen','Sel','Rab','Kam','Jum','Sab','Min','Minggu'].map(d=>`<div class="h">${d}</div>`).join('');
+  const sg=v=>v==null?'-':(v>0?'+':'')+v;
   for(let i=0;i<42;i++){
     const d=new Date(start.getTime()+i*864e5), k=iso(d);
     const chips=(P[k]||[]).map(x=>`<div class="chip ${x.kind==='race'?'r':'p'}" onclick="event.stopPropagation();editW(${x.id})">${esc(x.title)}${x.duration_min?' '+Math.round(x.duration_min)+'m':''}</div>`).join('')+
       (A[k]||[]).map(x=>`<div class="chip a" onclick="event.stopPropagation();openAct(${x.id})">${esc(sp(x.sport))} ${x.distance_m>500?(x.distance_m/1000).toFixed(1)+'km ':''}${Math.round(x.duration_s/60)}m</div>`).join('');
-    h+=`<div class="cell ${d.getMonth()!==m?'out':''} ${k===iso(new Date())?'today':''}" onclick="editW(0,'${k}')"><div class="d">${d.getDate()}</div>${chips}</div>`;
+    const w=W[k], wtxt=w?[w.rhr?'RHR '+Math.round(w.rhr):'',w.hrv?'HRV '+Math.round(w.hrv):'',w.sleep_s?'tidur '+(w.sleep_s/3600).toFixed(1)+'j':'',w.steps?(w.steps/1000).toFixed(1)+'k langkah':''].filter(Boolean).join(' · '):'';
+    h+=`<div class="cell ${d.getMonth()!==m?'out':''} ${k===iso(new Date())?'today':''}" onclick="editW(0,'${k}')"><div class="d">${d.getDate()}</div>${chips}${wtxt?`<div class="wl">${wtxt}</div>`:''}</div>`;
+    if(i%7===6){const s=wk[Math.floor(i/7)]||{};
+      h+=`<div class="wk"><b>${s.week_start?s.week_start.slice(5):''}</b><br>Waktu <b>${s.dur_s?fmtH(s.dur_s):'0'}</b> &middot; ${(s.dist_m/1000||0).toFixed(0)} km<br>Load <b>${s.load||0}</b>${s.planned_load?' / rencana '+s.planned_load:''}<br>Fitness <b>${s.fitness??'-'}</b> &middot; Fatigue ${s.fatigue??'-'}<br>Form <b>${s.form??'-'}</b> &middot; Ramp ${sg(s.ramp)}</div>`}
   }
   $('cal').innerHTML=h;
 }
@@ -415,14 +496,14 @@ async function delW(id){if(!confirm('Hapus workout ini?'))return;await api('/api
 /* ---------- Rencana ---------- */
 let lastPlan=null;
 async function genPlan(save){
-  const body={name:$('p-name').value,race_date:$('p-date').value,distance_km:+$('p-dist').value,elev_gain_m:+$('p-elev').value,days_per_week:+$('p-dpw').value,long_day:$('p-long').value,strength_days:+$('p-str').value,save};
+  const body={name:$('p-name').value,race_date:$('p-date').value,distance_km:+$('p-dist').value,elev_gain_m:+$('p-elev').value,days_per_week:+$('p-dpw').value,long_day:$('p-long').value,strength_days:+$('p-str').value,recovery_every:+$('p-rec').value,recovery_drop_pct:+$('p-recd').value,save};
   if(!body.race_date)return toast('Isi tanggal lomba dulu');
   try{
     const r=await api('/api/plans/generate',{json:body}); lastPlan=r;
     $('p-prev').style.display='block';
     $('p-sum').textContent=`${r.weeks.length} minggu, ${r.sessions.length} sesi, CTL awal ${r.current_ctl}`;
-    const col={base:'#5aa9e6',build:'#ef8d4a',peak:'#e5635e',taper:'#5cc98a'};
-    chart('c-plan',{type:'bar',data:{labels:r.weeks.map(w=>w.week_start.slice(5)),datasets:[{label:'Target load mingguan',data:r.weeks.map(w=>w.target_load),backgroundColor:r.weeks.map(w=>col[w.phase])}]},options:baseOpts({plugins:{legend:{display:false},tooltip:{callbacks:{afterLabel:c=>'Fase: '+r.weeks[c.dataIndex].phase}}}})});
+    const col={base:'#5cc98a',build:'#5aa9e6',peak:'#ef8d4a',taper:'#e5635e'},rcol='#a06be0';
+    chart('c-plan',{type:'bar',data:{labels:r.weeks.map(w=>w.week_start.slice(5)),datasets:[{label:'Target load mingguan',data:r.weeks.map(w=>w.target_load),backgroundColor:r.weeks.map(w=>w.recovery?rcol:col[w.phase])}]},options:baseOpts({plugins:{legend:{display:false},tooltip:{callbacks:{afterLabel:c=>'Fase: '+r.weeks[c.dataIndex].phase+(r.weeks[c.dataIndex].recovery?' (pemulihan)':'')}}}})});
     if(save){toast('Rencana disimpan ke Kalender');loadPlans();}
   }catch(e){toast(e.message)}
 }

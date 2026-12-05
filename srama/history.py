@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import math
 from datetime import date, timedelta
 
 from . import metrics, performance
@@ -207,3 +208,118 @@ def analysis(c, s: dict, today: date | None = None) -> dict:
         items.append({"label": "HRV / RHR (7 hari vs 30 hari)", "value": f"HRV {h7:.0f} vs {h30:.0f} ms; RHR {r7:.0f} vs {r30:.0f} bpm" if r7 and r30 else f"HRV {h7:.0f} vs {h30:.0f} ms",
                       "note": "tren, bukan diagnosis"})
     return {"items": items, "summary": notes}
+
+
+def classify(z12: float, z34: float, z5: float) -> tuple[str, float | None]:
+    """Klasifikasi distribusi 3 zona (Z1+2 / Z3+4 / Z5+) dengan Polarization Index (Treff dkk. 2019):
+    PI = log10(Z1/Z2 x Z3) dalam persen. Aturan kategori berupa pendekatan, bukan definisi baku."""
+    pi = math.log10(z12 / z34 * z5) if z12 > 0 and z34 > 0 and z5 > 0 else None
+    a, b, c = z12 / 100, z34 / 100, z5 / 100
+    if a >= 0.9 and c < 0.05:
+        return "Base", pi
+    if a >= 0.75 and c > b:
+        return "Polarized", pi
+    if a > b > c:
+        return "Pyramidal", pi
+    if c >= 0.2:
+        return "HIIT", pi
+    if b >= a:
+        return "Threshold", pi
+    return "Unik", pi
+
+
+def totals(c, s: dict, start: str, end: str) -> dict:
+    rows = c.execute("SELECT day,sport,distance_m,duration_s,elev_gain_m,load,calories,avg_hr,hr_hist FROM activities "
+                     "WHERE day>=? AND day<=? ORDER BY day", (start, end)).fetchall()
+    groups: dict[str, dict] = {}
+    wk, days = set(), set()
+    tot = {"n": 0, "dist_m": 0.0, "dur_s": 0.0, "elev_m": 0.0, "load": 0.0, "kcal": 0.0}
+    z = [0.0] * 7
+    no_hr = 0
+    for r in rows:
+        g = group(r["sport"])
+        b = groups.setdefault(g, {"group": g, "n": 0, "dist_m": 0.0, "dur_s": 0.0, "elev_m": 0.0, "load": 0.0})
+        for tgt in (b, tot):
+            tgt["n"] += 1
+            tgt["dist_m"] += r["distance_m"] or 0
+            tgt["dur_s"] += r["duration_s"] or 0
+            tgt["elev_m"] += r["elev_gain_m"] or 0
+            tgt["load"] += r["load"] or 0
+        tot["kcal"] += r["calories"] or 0
+        d = date.fromisoformat(r["day"])
+        days.add(r["day"])
+        wk.add((d - timedelta(days=d.weekday())).isoformat())
+        if r["avg_hr"]:
+            zz, _ = performance.activity_zones(r["hr_hist"], r["avg_hr"], r["duration_s"], s["lthr"], performance.ZONE7_FRACS)
+            z = [a + b_ for a, b_ in zip(z, zz)]
+        else:
+            no_hr += 1
+    span = (date.fromisoformat(end) - date.fromisoformat(start)).days + 1
+    zt = sum(z)
+    pct = [round(x / zt * 100, 1) if zt else 0 for x in z]
+    z12, z34, z5 = pct[0] + pct[1], pct[2] + pct[3], sum(pct[4:])
+    cls, pi = classify(z12, z34, z5) if zt else (None, None)
+    for b in groups.values():
+        for k in ("dist_m", "dur_s", "elev_m", "load"):
+            b[k] = round(b[k])
+    return {"start": start, "end": end, "activities": tot["n"], "weeks_active": len(wk), "span_days": span, "days_active": len(days),
+            "dist_m": round(tot["dist_m"]), "dur_s": round(tot["dur_s"]), "elev_m": round(tot["elev_m"]), "load": round(tot["load"]),
+            "kcal": round(tot["kcal"]), "groups": list(groups.values()),
+            "zones": {"names": performance.ZONE7_NAMES, "seconds": [round(x) for x in z], "pct": pct,
+                      "bounds": [round(s["lthr"] * f) for f in performance.ZONE7_FRACS],
+                      "three": {"z12": round(z12, 1), "z34": round(z34, 1), "z5": round(z5, 1)}, "class": cls,
+                      "pi": round(pi, 2) if pi is not None else None, "no_hr": no_hr}}
+
+
+def _hav(a_lat, a_lon, b_lat, b_lon) -> float:
+    r = math.pi / 180
+    dp, dl = (b_lat - a_lat) * r, (b_lon - a_lon) * r
+    h = math.sin(dp / 2) ** 2 + math.cos(a_lat * r) * math.cos(b_lat * r) * math.sin(dl / 2) ** 2
+    return 2 * 6371 * math.asin(math.sqrt(h))
+
+
+def similar_routes(c, min_n: int = 2, start_tol_km: float = 0.4, end_tol_km: float = 0.8, dist_tol: float = 0.10) -> dict:
+    """Kelompokkan aktivitas yang kemungkinan rute sama: olahraga sama, titik awal dan akhir berdekatan, jarak mirip (+-10%).
+    Pendekatan heuristik dari koordinat awal/akhir; bukan pencocokan jalur penuh."""
+    rows = c.execute("SELECT id,day,start_time,name,sport,distance_m,duration_s,elev_gain_m,avg_hr,start_lat,start_lon,end_lat,end_lon "
+                     "FROM activities WHERE start_lat IS NOT NULL AND start_lon IS NOT NULL AND distance_m>1000 ORDER BY start_time").fetchall()
+    total_with = len(rows)
+    missing = c.execute("SELECT COUNT(*) n FROM activities WHERE start_lat IS NULL AND distance_m>1000").fetchone()["n"]
+    clusters: list[dict] = []
+    for r in rows:
+        g = group(r["sport"])
+        if g == "other":
+            continue
+        el, eo = r["end_lat"], r["end_lon"]
+        for cl in clusters:
+            if cl["group"] != g:
+                continue
+            if _hav(cl["lat"], cl["lon"], r["start_lat"], r["start_lon"]) > start_tol_km:
+                continue
+            if abs(r["distance_m"] - cl["dist"]) / cl["dist"] > dist_tol:
+                continue
+            if el is not None and cl["elat"] is not None and _hav(cl["elat"], cl["elon"], el, eo) > end_tol_km:
+                continue
+            cl["acts"].append(r)
+            break
+        else:
+            clusters.append({"group": g, "lat": r["start_lat"], "lon": r["start_lon"], "elat": el, "elon": eo,
+                             "dist": r["distance_m"], "acts": [r]})
+    out = []
+    for cl in clusters:
+        a = cl["acts"]
+        if len(a) < min_n:
+            continue
+        names = {}
+        for x in a:
+            if x["name"]:
+                names[x["name"]] = names.get(x["name"], 0) + 1
+        name = max(names, key=names.get) if names else "Rute tanpa nama"
+        items = [{"id": x["id"], "day": x["day"], "time_s": x["duration_s"], "dist_m": x["distance_m"], "hr": x["avg_hr"],
+                  "gain": x["elev_gain_m"], "speed_kmh": round(x["distance_m"] / x["duration_s"] * 3.6, 2) if x["duration_s"] else None}
+                 for x in a]
+        best = min((x for x in items if x["time_s"]), key=lambda x: x["time_s"], default=None)
+        out.append({"id": a[0]["id"], "name": name, "group": cl["group"], "n": len(a), "km": round(sum(x["distance_m"] for x in a) / len(a) / 1000, 1),
+                    "first": a[0]["day"], "last": a[-1]["day"], "lat": cl["lat"], "lon": cl["lon"], "best": best, "acts": items})
+    out.sort(key=lambda x: (-x["n"], x["name"]))
+    return {"clusters": out[:60], "with_coords": total_with, "missing_coords": missing}

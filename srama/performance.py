@@ -102,17 +102,23 @@ def zone_bounds(lthr: float) -> list[int]:
     return [round(lthr * f) for f in ZONE_FRACS]
 
 
+ZONE7_FRACS = [0.81, 0.89, 0.93, 1.00, 1.03, 1.06]  # 7 zona (Z5a/b/c dipisah); pendekatan, batas ditampilkan di UI
+ZONE7_NAMES = ["Z1", "Z2", "Z3", "Z4", "Z5", "Z6", "Z7"]
+
+
 def zone_of(hr: float, bounds: list[int]) -> int:
     for i, b in enumerate(bounds):
         if hr < b:
             return i
-    return 4
+    return len(bounds)
 
 
-def activity_zones(hist_json: str | None, avg_hr: float | None, duration_s: float | None, lthr: float) -> tuple[list[float], bool]:
-    """(detik per zona [5], estimasi?)  estimasi=True bila hanya dari HR rata-rata."""
-    b = zone_bounds(lthr)
-    z = [0.0] * 5
+def activity_zones(hist_json: str | None, avg_hr: float | None, duration_s: float | None, lthr: float,
+                   fracs: list[float] | None = None) -> tuple[list[float], bool]:
+    """(detik per zona, estimasi?)  estimasi=True bila hanya dari HR rata-rata. Default 5 zona; fracs untuk model lain."""
+    fr = fracs or ZONE_FRACS
+    b = [round(lthr * f) for f in fr]
+    z = [0.0] * (len(fr) + 1)
     if hist_json:
         try:
             h = json.loads(hist_json)

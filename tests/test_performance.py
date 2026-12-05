@@ -215,3 +215,21 @@ def test_fetch_activity_detail_parses_garmin_shapes(tmp_path, monkeypatch):
     assert d["summary"]["distance"] == 5000 and d["splits"][0]["pace"] == 300
     assert len(d["series"]["km"]) == 100 and d["series"]["pace"][0] == 303 and len(d["track"]) == 50
     assert G.fetch_activity_detail(c, "123", None) == d  # dari cache, tanpa klien Garmin
+
+
+def test_totals_zones_and_similar_routes(tmp_path, monkeypatch):
+    monkeypatch.setattr(db, "DB_PATH", str(tmp_path / "t.db"))
+    from srama import history
+    c = db.get_db()
+    ins = ("INSERT INTO activities(source,ext_id,start_time,day,sport,name,distance_m,duration_s,elev_gain_m,avg_hr,load,"
+           "start_lat,start_lon,end_lat,end_lon) VALUES('garmin',?,?,?,?,?,?,?,?,?,?,?,?,?,?)")
+    for i, (d, dist) in enumerate([("2026-01-05", 10000), ("2026-02-05", 10300), ("2026-03-05", 21000)]):
+        c.execute(ins, (str(i), d + " 06:00:00", d, "running", "Loop A", dist, 3000, 80, 150, 60, -7.6, 110.4, -7.6, 110.4))
+    c.commit()
+    t = history.totals(c, db.get_settings(c), "2026-01-01", "2026-12-31")
+    assert t["activities"] == 3 and t["weeks_active"] == 3 and len(t["zones"]["seconds"]) == 7
+    assert abs(sum(t["zones"]["pct"]) - 100) < 0.5
+    rs = history.similar_routes(c)
+    assert rs["clusters"][0]["n"] == 2 and rs["with_coords"] == 3
+    assert history.classify(60.1, 35.6, 4.3)[0] == "Pyramidal"
+    assert history.classify(80, 5, 15)[0] == "Polarized"
